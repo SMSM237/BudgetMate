@@ -216,11 +216,11 @@ final class HistoryPage {
     }
     void chooseCategory(History.Row row){
         if(!row.selected){a.toast("먼저 저장할 거래를 체크해 주세요.");return;}
-        new AlertDialog.Builder(a).setTitle(row.entry.name).setItems(CATS,(d,i)->{
+        CategoryIcons.choose(a,row.entry.name,row.entry.category,picked->{
             if(plan==null||saving)return;
-            Entry e=row.entry;e.category=CATS[i];e.confirmed=true;e.autoCategory=false;
+            Entry e=row.entry;e.category=picked;e.confirmed=true;e.autoCategory=false;
             refreshCategories(e);
-        }).setNegativeButton("취소",null).show();
+        });
     }
     void refreshCategories(Entry direct){
         if(direct==null)savedLabels=a.db.labels();
@@ -250,7 +250,7 @@ final class HistoryPage {
         LinearLayout c=a.card(a.first);
         a.heading(c,data.origin,null);a.space(c,6);
         a.full(c,a.text(data.range.from.getYear()+"년 "+data.range.title(),13,SUB,false));
-        for(Entry tx:data.items)if(Billing.active(tx)){a.space(c,5);a.message(c,"설정한 카드 결제일에 할인을 적용해요. 표시한 순지출은 위 기간에 반영되는 금액이에요.");break;}
+        for(Entry tx:data.items)if(Billing.active(tx)){a.space(c,5);a.message(c,"가계부는 사용일 기준으로 할인 후 지출을 계산해요. 카드 청구일은 따로 표시해요.");break;}
         a.space(c,9);
         if(!data.notice.isEmpty()){a.message(c,data.notice);a.space(c,8);}
         ArrayList<String> captions=new ArrayList<>();
@@ -325,7 +325,7 @@ final class HistoryPage {
             a.space(body,3);
             String when=e.date().getMonthValue()+"."+e.date().getDayOfMonth()+(e.time().equals(LocalTime.MIDNIGHT)?"":" "+e.time().format(DATES.time));
             if(Billing.active(e)){
-                a.full(body,a.one("결제 "+Billing.first(e)+(Billing.discount(e)>0?" · 할인 "+won(Billing.discount(e)):""),12,GREEN,true));
+                a.full(body,a.one("청구 "+Billing.first(e)+(Billing.discount(e)>0?" · 할인 "+won(Billing.discount(e)):""),12,GREEN,true));
             }
             String duplicate=row.duplicate?"중복 의심 · ":"";
             if(e.kind==INCOME||e.kind==SAVING){
@@ -333,7 +333,7 @@ final class HistoryPage {
                 a.flex(meta,a.one(duplicate+when+" · "+e.source,12,row.duplicate?0xffa45100:MUTE,false));
                 a.space(meta,4);
                 TextView tag=a.fit(meta,a.chip((e.budgetIncome()?"예산 반영":e.label())+"  〉",GREEN,0xffe8f7f1));
-                tag.setContentDescription(e.name+" 수입 분류");tag.setMinHeight(a.dp(37));
+                CategoryIcons.of(e).attach(a,tag,16);tag.setContentDescription(e.name+" 수입 분류");tag.setMinHeight(a.dp(37));
                 a.press(tag,()->chooseIncome(row));item.setMinimumHeight(a.dp(76));
             }else if(ImportCategories.file(e)){
                 LinearLayout meta=a.full(body,a.row());
@@ -343,7 +343,10 @@ final class HistoryPage {
                 tag.setMinHeight(a.dp(35));chips.put(row,tag);
                 bind(row,tag);a.press(tag,()->chooseCategory(row));
                 item.setMinimumHeight(a.dp(76));
-            }else a.full(body,a.one(duplicate+when+" · "+e.label()+(e.source.isEmpty()?"":" · "+e.source),12,row.duplicate?0xffa45100:MUTE,row.duplicate));
+            }else{
+                TextView label=a.full(body,a.one(duplicate+when+" · "+e.label()+(e.source.isEmpty()?"":" · "+e.source),12,row.duplicate?0xffa45100:MUTE,row.duplicate));
+                CategoryIcons.of(e).attach(a,label,16);
+            }
             if(e.kind==SPEND&&e.months!=1){
                 a.space(body,4);
                 TextView term=a.full(body,a.one(Installments.note(e)+"  〉",12,e.months==0?0xffa45100:GREEN,true));
@@ -370,8 +373,9 @@ final class HistoryPage {
     void bind(History.Row row,TextView tag){
         Entry e=row.entry;
         tag.setText((e.confirmed?"✓  ":"")+e.category+"  〉");
-        tag.setTextColor(UN.equals(e.category)?0xff985211:GREEN);
-        tag.setBackground(a.shape(UN.equals(e.category)?a.pale:0xffeaf7f1,16,0));
+        CategoryIcons art=CategoryIcons.of(e);art.attach(a,tag,16);
+        tag.setTextColor(dark(art.color));
+        tag.setBackground(a.shape(tint(art.color,.11f),16,0));
         tag.setContentDescription(e.name+" "+won(e.amount)+" 분류");
         tag.setAlpha(row.selected?1f:.45f);
     }

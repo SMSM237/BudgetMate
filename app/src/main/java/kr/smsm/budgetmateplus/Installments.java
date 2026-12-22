@@ -87,11 +87,21 @@ final class Installments {
         if(nominal.isBefore(period.from))return period.from;
         return nominal.isBefore(period.to)?nominal:period.to.minusDays(1);
     }
+    private static long periodAt(Entry e,int offset,int start){
+        if(offset==0)return e.at;
+        return due(e.date(),offset,start).atTime(e.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+    // Statement dates govern interest and the amount still owed to the issuer.
     static long dueAt(Entry e,int index,int start){
         int offset=index-e.first+1;
         if(Billing.assigned(e))return Billing.due(e,offset).atTime(e.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-        if(offset==0)return e.at;
-        return due(e.date(),offset,start).atTime(e.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        return periodAt(e,offset,start);
+    }
+    // Use original part numbers even when a prepayment removed one or more parts.
+    // Recorded repayments retain the date the user chose, including a bundled first instalment.
+    static long budgetAt(Entry original,Entry charge,int start){
+        if(charge.part==Repayments.EARLY||!Billing.assigned(original))return charge.at;
+        return periodAt(original,charge.part>0?charge.part-original.first:0,start);
     }
     static Entry part(Entry e,int i,int start){
         Entry row=new Entry(e);row.principal=e.amount;row.approval=e.at;row.part=i+1;
@@ -102,14 +112,21 @@ final class Installments {
         if(title.length()<2||source.isEmpty()||title.matches("카드결제|출금|결제|입금|은행|카드"))return "";
         return e.amount+"/"+title+"/"+source;
     }
-    /** Apply a full refund to a unique, still active plan for the same merchant and payment source. */
     static List<Entry> project(List<Entry> originals,Span span,int start){
+        return project(originals,span,start,false);
+    }
+    static List<Entry> statement(List<Entry> originals,Span span,int start){
+        return project(originals,span,start,true);
+    }
+    /** Both views match a full refund to the same original approval. Only the
+     * statement uses the card payment date to select rows for a period. */
+    private static List<Entry> project(List<Entry> originals,Span span,int start,boolean statement){
         List<Entry> result=new ArrayList<>();
         Map<String,List<Entry>> plans=new HashMap<>();
         List<Entry> refunds=new ArrayList<>();
         for(Entry e:originals){
             if(e.peer>0){
-                if(span.has(e.date())){
+                if(!statement&&span.has(e.date())){
                     Entry moved=new Entry(e);moved.kind=e.exportKind();
                     moved.category=moved.kind==SAVING?"저축":"내 계좌 이체";result.add(moved);
                 }
@@ -119,7 +136,7 @@ final class Installments {
                 if(Billing.first(e).plusMonths(e.months+3).isBefore(span.from))continue;
                 String key=matchKey(e);plans.computeIfAbsent(key,k->new ArrayList<>()).add(e);
             }else if(e.kind==REFUND)refunds.add(e);
-            else if(span.has(e.date()))result.add(e);
+            else if(!statement&&span.has(e.date()))result.add(e);
         }
         // Only link a reversal when the transaction is unambiguous. An ordinary
         // purchase of the same value from that shop could be the one reversed.
@@ -143,15 +160,25 @@ final class Installments {
                 if(single.at>=match.at&&single.at<=refund.at){match=null;break;}
             }
             if(match!=null)canceled.put(match,refund);
-            else if(span.has(refund.date()))result.add(refund);
+            else if(!statement&&span.has(refund.date()))result.add(refund);
         }
         long end=epoch(span.to);
         for(List<Entry> group:plans.values())for(Entry plan:group){
             Entry cancel=canceled.get(plan);long charged=0;
+            if(statement&&!Billing.active(plan))continue;
             if(!plan.advances.isEmpty()||Billing.active(plan)){
                 for(Entry row:Billing.charges(plan,start)){
+                    if(statement&&row.part==Repayments.EARLY)continue;
+                    long bill=row.at;
+                    if(!statement){
+                        row.at=budgetAt(plan,row,start);
+                        if(Billing.assigned(plan)&&row.part!=Repayments.EARLY)row.billAt=bill;
+                    }
                     if(row.at>=end||cancel!=null&&row.at>cancel.at)continue;
-                    charged+=row.part==Billing.CREDIT?-row.amount:row.amount-row.fee;
+                    // Reverse the net purchase. An estimated fee due after a
+                    // full cancellation was never collected by the issuer.
+                    boolean unbilled=cancel!=null&&bill>cancel.at;
+                    charged+=row.part==Billing.CREDIT?-row.amount:row.amount-(unbilled?0:row.fee);
                     if(span.has(row.date()))result.add(row);
                 }
             }else for(int i=plan.first-1;i<plan.months;i++){
@@ -160,7 +187,7 @@ final class Installments {
                 charged+=payment(plan.amount,plan.months,i);
                 if(span.has(dateOf(at)))result.add(part(plan,i,start));
             }
-            if(cancel!=null&&span.has(cancel.date())){
+            if(!statement&&cancel!=null&&span.has(cancel.date())){
                 Entry reversal=new Entry(cancel);
                 reversal.principal=cancel.amount;reversal.approval=cancel.at;
                 reversal.amount=Math.abs(charged);if(charged<0)reversal.kind=SPEND;reversal.part=-1;reversal.reversalOf=plan.id;

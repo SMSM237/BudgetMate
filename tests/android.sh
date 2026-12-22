@@ -8,7 +8,7 @@ cat > "$OUT/com/android/tools/test_config.properties" <<EOF
 android_merged_manifest=$PWD/app/src/main/AndroidManifest.xml
 android_merged_resources=$PWD/app/src/main/res
 android_merged_assets=$PWD/build/ml/assets
-android_resource_apk=$PWD/build/BudgetMate-0.6.3.apk
+android_resource_apk=$PWD/build/BudgetMate-0.6.4.apk
 android_custom_package=kr.smsm.budgetmateplus
 EOF
 CP="$OUT:$PWD/build/deps/onnxruntime-1.22.0.jar:$PWD/build/classes:$(printf "%s:" "$ROBO"/deps/*.jar)$ANDROID_JAR"

@@ -72,10 +72,10 @@ final class CardPage {
         Entry ex=new Entry();ex.at=epoch(a.today);ex.payDay=day;ex.closeDay=close;
         LocalDate first=Billing.first(ex);
         YearMonth month=YearMonth.from(first).minusMonths(day<=close?1:0);
-        a.full(example,a.one("오늘 사용하면 "+md(first)+" 결제",15,INK,true));a.space(example,6);
+        a.full(example,a.one("오늘 사용하면 "+md(first)+" 청구",15,INK,true));a.space(example,6);
         a.message(example,"이용 기간  "+md(point(month.minusMonths(1),close).plusDays(1))+" ~ "+md(point(month,close)));
         a.space(form,8);
-        a.message(form,"카드 명세서의 이용 기간 마지막 날을 마감일로 입력하세요. 해당 날짜가 없는 달에는 말일에 반영해요.");
+        a.message(form,"가계부 지출은 사용일 기준이에요. 마감일은 명세서의 이용 기간 마지막 날로 지정하세요.");
         a.space(form,6);
         CheckBox existing=a.full(form,new CheckBox(a));existing.setTextColor(INK);existing.setTextSize(13);existing.setChecked(apply);
         existing.setText("선택한 달의 기존 승인 건에도 적용");
@@ -92,7 +92,7 @@ final class CardPage {
             int count=apply?a.db.matching(card,period).size():0;
             if(count>0||overwrite&&editing.isEmpty()){
                 new AlertDialog.Builder(a).setTitle(n+" 결제일을 변경할까요?")
-                    .setMessage(card.subtitle()+"\n"+(apply?period.title()+" 승인 건 중 "+count+"건의 지출일이 바뀔 수 있어요. 첫 결제일을 직접 정했거나 중도상환한 거래는 유지해요.":"기존 거래는 그대로 유지하고 새 거래부터 적용해요."))
+                    .setMessage(card.subtitle()+"\n"+(apply?period.title()+" 승인 건 중 "+count+"건의 청구 일정을 바꿔요. 가계부의 지출일은 유지해요. 첫 결제일을 직접 정했거나 중도상환한 거래는 제외해요.":"기존 거래는 그대로 유지하고 새 거래부터 적용해요."))
                     .setNegativeButton("취소",null).setPositiveButton("저장",(dialog,i)->save(card,period)).show();
             }else save(card,period);
         }));
@@ -124,11 +124,7 @@ final class CardPage {
     }
     YearMonth statementMonth;
     List<Entry> billed(YearMonth month){
-        List<Entry> result=new ArrayList<>();
-        for(Entry e:a.db.list(Ledger.month(month,1))){
-            if(e.part==Billing.CREDIT||e.part==Billing.BILL||e.part>0&&Billing.active(e))result.add(e);
-        }
-        return result;
+        return a.db.statement(month);
     }
     void openStatement(){
         statementMonth=YearMonth.from(a.period.has(a.today)?a.today:a.period.from);
@@ -161,7 +157,7 @@ final class CardPage {
         a.meta(c,"예상 이자",won(fees),INK);
         a.meta(c,"청구할인",off>0?"−"+won(off):"없음",GREEN);
         a.space(c,9);a.line(c);a.space(c,10);
-        a.message(c,"달력 기준으로 결제일이나 할인을 지정한 거래를 모았어요. 별도 환불과 중도상환 지출은 거래 내역에서 확인하세요.");
+        a.message(c,"카드 대금을 낼 달에 모아 보여 줘요. 사용일에 기록한 지출은 청구일에 다시 더하지 않아요. 환불과 중도상환은 내역에서 확인하세요.");
         if(groups.isEmpty()){
             LinearLayout empty=a.card(a.second);
             a.heading(empty,"이달은 예정된 청구가 없어요",null);a.space(empty,10);

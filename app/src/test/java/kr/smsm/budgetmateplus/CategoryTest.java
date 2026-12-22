@@ -107,4 +107,41 @@ public class CategoryTest {
         plan.rows.get(2).selected=false;plan.refresh(Collections.emptyMap());assertEquals(UN,same.category);
         a.back();assertNull(a.history.plan);assertTrue(a.db.raw(a.period).isEmpty());assertTrue(a.db.labels().isEmpty());
     }
+
+    @Test public void distinctIconsAndReclassification()throws Exception{
+        int[] expected={R.drawable.cat_food,R.drawable.cat_shopping,R.drawable.cat_transit,R.drawable.cat_living,
+            R.drawable.cat_coffee,R.drawable.cat_housing,R.drawable.cat_health,R.drawable.cat_culture,
+            R.drawable.cat_pet,R.drawable.cat_education,R.drawable.cat_trip,R.drawable.cat_occasion,
+            R.drawable.cat_other,R.drawable.cat_unknown};
+        Set<Integer> resources=new HashSet<>(),colors=new HashSet<>();
+        assertEquals(CATS.length,expected.length);
+        String[] shops={"온기식당","다온백화점","시내버스","생활마트","모퉁이커피","휴대폰 요금","새봄약국",
+            "영화관","동물병원","다온서점","항공권","축의금","회비","거래 확인"};
+        for(int i=0;i<CATS.length;i++){
+            Entry e=PaymentTest.purchase(epoch(a.today)+3600000L*(21-i),1000*(18-i),1);
+            e.name=shops[i];e.category=CATS[i];e.confirmed=true;a.db.save(e,false);
+            CategoryIcons art=CategoryIcons.of(e);assertEquals(CATS[i],expected[i],art.icon);
+            assertTrue(resources.add(art.icon));assertTrue(colors.add(art.color));
+            e.kind=REFUND;assertEquals(art,CategoryIcons.of(e));assertNotNull(a.getDrawable(art.icon));
+        }
+        assertEquals(CategoryIcons.UNKNOWN,CategoryIcons.named("추가 분류"));
+        Entry special=new Entry();special.setIncomeType(1);assertEquals(CategoryIcons.SALARY_PAY,CategoryIcons.of(special));
+        special.setIncomeType(2);assertEquals(CategoryIcons.SAVINGS,CategoryIcons.of(special));
+        a.tab(1);render(a,true,"categoryRows");render(a,false,"categoryPhone");
+        tap(a,"온기식당");tap(a,"카테고리    식비   〉");
+        ListView picker=ShadowAlertDialog.getLatestAlertDialog().getListView();
+        assertEquals(CATS.length,picker.getCount());
+        for(int i=0;i<CATS.length;i++){
+            TextView row=(TextView)picker.getAdapter().getView(i,null,picker);
+            assertEquals(CATS[i],row.getText().toString());
+            assertNotNull(row.getCompoundDrawablesRelative()[0]);assertEquals(i==0,row.isSelected());
+        }
+        pick("교육");
+        TextView category=(TextView)find(a.root,"카테고리    교육   〉");
+        assertNotNull(category.getCompoundDrawablesRelative()[0]);
+        long id=a.edit.id;tap(a,"변경 저장");
+        assertEquals(CategoryIcons.EDUCATION,CategoryIcons.of(a.db.find(id)));
+        assertEquals("교육",new Summary(a.db.list(a.period)).categories().get(0));
+        assertEquals(CategoryIcons.SHOPPING,CategoryIcons.named("쇼핑"));
+    }
 }

@@ -40,6 +40,7 @@ public class BillingTest {
     }
     void field(String label,String value){((EditText)find(a.root,label)).setText(value);}
     void pressOk(){RepaymentTest.accept();}
+    long statement(int y,int m){return new Summary(a.cards.billed(YearMonth.of(y,m))).spent;}
     @Test public void cardSetupNewPurchaseAndCorrection()throws Exception{
         a.go("settings");tap(a,"카드별 결제일");assertEquals("cards",a.page);
         field("카드 이름","삼성카드");tap(a,"결제일 저장");
@@ -58,9 +59,11 @@ public class BillingTest {
         render(a,false,"discount");render(a,true,"discountWide");
         tap(a,"거래에 적용");assertEquals("edit",a.page);
         render(a,false,"netEdit");tap(a,"거래 저장");assertEquals("home",a.page);
-        assertEquals(0,sum(a.db,2026,12,1));assertEquals(112000,sum(a.db,2027,1,1));
-        assertEquals(112000,new Summary(a.db.list(day(LocalDate.of(2027,1,14)))).spent);
-        assertEquals(0,sum(a.db,2027,2,1));assertEquals("2027-01",a.period.monthKey());
+        assertEquals(112000,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(112000,new Summary(a.db.list(day(today))).spent);
+        assertEquals(0,new Summary(a.db.list(day(LocalDate.of(2027,1,14)))).spent);
+        assertEquals(0,statement(2026,12));assertEquals(112000,statement(2027,1));
+        assertEquals(0,sum(a.db,2027,2,1));assertEquals("2026-12",a.period.monthKey());
         List<Entry> list=a.db.list(a.period);
         assertEquals(1,list.size());Entry bill=list.get(0);
         assertEquals(120000,bill.original().amount);assertEquals(at(2026,12,22),bill.original().at);
@@ -70,16 +73,17 @@ public class BillingTest {
         assertFalse(find(a.root,"거래에 적용").isEnabled());
         field("할인 금액","15000");assertNotNull(find(a.root,"105,000원"));
         render(a,false,"fixedDiscount");tap(a,"거래에 적용");tap(a,"변경 저장");
-        assertEquals(105000,sum(a.db,2027,1,1));assertEquals(1,a.db.raw(month(YearMonth.of(2026,12),1)).size());
+        assertEquals(105000,sum(a.db,2026,12,1));assertEquals(105000,statement(2027,1));assertEquals(1,a.db.raw(month(YearMonth.of(2026,12),1)).size());
         a.begin(a.db.list(a.period).get(0));tap(a,"카드 결제일 · 청구할인");tap(a,"없음");tap(a,"거래에 적용");tap(a,"변경 저장");
-        assertEquals(120000,sum(a.db,2027,1,1));
+        assertEquals(120000,sum(a.db,2026,12,1));assertEquals(120000,statement(2027,1));
     }
     @Test public void targetMonthPickTwoAndOnePartial()throws Exception{
         Entry e=purchase(at(2026,9,10),1200000,12);e.rate=1200;e.payDay=14;e.closeDay=31;
         e.discountType=Billing.RATE;e.discountValue=500;e.discountCap=30000;a.db.save(e,false);
         List<Entry> initial=schedule(e,1);assertEquals(12,initial.size());
         long regular=sum(a.db,2026,12,1);
-        assertEquals(initial.get(0).amount-30000,sum(a.db,2026,10,1));
+        assertEquals(initial.get(0).amount-30000,sum(a.db,2026,9,1));
+        assertEquals(initial.get(0).amount-30000,statement(2026,10));
         a.tab(1);a.begin(a.db.list(a.period).get(0));tap(a,"중도상환");tap(a,"회차 선택");
         choice(2);choice(4);pressOk();assertEquals(bit(6)|bit(8),a.repayment.targetMask);
         assertEquals(200000,a.repayment.targetLimit);
@@ -88,17 +92,20 @@ public class BillingTest {
         render(a,false,"pickParts");render(a,true,"pickPartsWide");
         tap(a,"중도상환 기록");pressOk();
         Entry updated=a.db.find(e.id);
-        assertEquals(regular+201400,sum(a.db,2026,12,1));
-        assertEquals(0,sum(a.db,2027,3,1));assertEquals(0,sum(a.db,2027,5,1));
-        List<Entry> april=a.db.list(month(YearMonth.of(2027,4),1));
-        assertEquals(1,april.size());assertEquals(7,april.get(0).part);
-        assertEquals(100000,april.get(0).amount-april.get(0).fee);
-        assertTrue(april.get(0).fee<initial.get(6).fee);
+        assertEquals(statement(2027,1)+201400,sum(a.db,2026,12,1));
+        assertEquals(0,sum(a.db,2027,2,1));assertEquals(0,sum(a.db,2027,4,1));
+        assertEquals(0,statement(2027,3));assertEquals(0,statement(2027,5));
+        List<Entry> march=a.db.list(month(YearMonth.of(2027,3),1));
+        assertEquals(1,march.size());assertEquals(7,march.get(0).part);
+        assertEquals(100000,march.get(0).amount-march.get(0).fee);
+        assertTrue(march.get(0).fee<initial.get(6).fee);
+        assertEquals(statement(2027,4),march.get(0).amount);
         assertEquals(1200000,RepaymentTest.capital(schedule(updated,1)));
         tap(a,"회차 선택");choice(0);pressOk();assertEquals(bit(4),a.repayment.targetMask);
         field("상환할 원금","30000");tap(a,"중도상환 기록");pressOk();
-        Entry jan=a.db.list(month(YearMonth.of(2027,1),1)).get(0);
+        Entry jan=a.cards.billed(YearMonth.of(2027,1)).get(0);
         assertEquals(4,jan.part);assertEquals(70000,jan.amount-jan.fee);
+        assertEquals(jan.amount,new Summary(a.db.list(day(LocalDate.of(2026,12,10)))).spent);
         assertEquals(1200000,RepaymentTest.capital(schedule(a.db.find(e.id),1)));
         tap(a,"최근 기록 되돌리기");pressOk();assertEquals(1,a.db.find(e.id).advances.size());
         tap(a,"최근 기록 되돌리기");pressOk();assertEquals(0,a.db.find(e.id).advances.size());
@@ -158,29 +165,35 @@ public class BillingTest {
         Entry refund=purchase(at(2026,12,26),40000,1);refund.kind=REFUND;
         a.db.save(e,false);a.db.save(refund,false);
         assertEquals(0,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(0,statement(2027,1));
+        refund.at=at(2027,1,3);a.db.save(refund,false);
+        assertEquals(35500,sum(a.db,2026,12,1));assertEquals(-35500,sum(a.db,2027,1,1));
+        assertEquals(0,statement(2027,1));
         refund.at=at(2027,2,10);a.db.save(refund,false);
-        assertEquals(35500,sum(a.db,2027,1,1));assertEquals(-35500,sum(a.db,2027,2,1));
+        assertEquals(35500,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(35500,statement(2027,1));assertEquals(-35500,sum(a.db,2027,2,1));
         assertEquals(40000,a.db.list(month(YearMonth.of(2027,2),1)).get(0).original().amount);
     }
     @Test public void captureImportAndPreserveSnapshots()throws Exception{
         Billing.Card c=new Billing.Card("삼성카드",14,31);a.db.saveCard(c,null);
         Entry e=purchase(at(2026,12,10),40000,1);
         assertTrue(a.db.accept(e,true));assertEquals(14,a.db.find(e.id).payDay);
-        assertEquals(40000,sum(a.db,2027,1,1));
+        assertEquals(40000,sum(a.db,2026,12,1));assertEquals(40000,statement(2027,1));
         a.db.saveCard(new Billing.Card("삼성카드",23,10),null);
         assertEquals(14,a.db.find(e.id).payDay);
         assertEquals(1,a.db.saveCard(new Billing.Card("삼성카드",23,10),a.period));
         assertEquals(40000,sum(a.db,2026,12,1));
         e=a.db.find(e.id);e.firstBill=LocalDate.of(2027,2,15).toEpochDay();a.db.save(e,false);
         assertEquals(0,a.db.saveCard(c,a.period));
-        assertEquals(40000,sum(a.db,2027,2,1));
+        assertEquals(40000,sum(a.db,2026,12,1));assertEquals(40000,statement(2027,2));
         a.go("history");
         String csv="승인일자,가맹점명,승인금액,카드사,청구할인율,할인한도\n2026-12-12,한강식당,24000,삼성카드,12.5%,1500\n2026-12-13,상점,9000,우리카드,110%,\n";
         a.history.load(()->Statement.read(HistoryTest.input(csv),a.period));HistoryTest.waitForPage();
         assertNotNull(a.history.plan);assertEquals(1,a.history.plan.data.invalid);
         Entry item=a.history.plan.chosen().get(0);assertEquals(14,item.payDay);assertEquals(1500,Billing.discount(item));
         a.history.commit();HistoryTest.waitForPage();
-        assertEquals(22500,sum(a.db,2027,1,1));assertEquals(40000,sum(a.db,2027,2,1));
+        assertEquals(62500,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(22500,statement(2027,1));assertEquals(40000,statement(2027,2));
     }
     @Test public void transferPreviousLedgerAndRoundtrip()throws Exception{
         a.go("history");render(a,false,"migrate");
@@ -231,5 +244,106 @@ public class BillingTest {
         tap(a,"다음 달");assertEquals(220000,new Summary(a.cards.billed(a.cards.statementMonth)).spent);
         tap(a,"이전 달");tap(a,"제주항공");assertEquals("edit",a.page);assertEquals(480000,a.edit.amount);
         assertEquals(20000,a.edit.discountValue);a.back();assertEquals("bills",a.page);
+    }
+
+    @Test public void spendingAndStatementShowEachOthersDates()throws Exception{
+        Billing.Card card=new Billing.Card("한빛카드",14,31);
+        a.db.setLimit(a.period,900000);
+        String[] names={"온기식당","모퉁이커피","시내버스","한빛전자","새봄약국","다온서점"};
+        String[] cats={"식비","카페","교통","쇼핑","건강","교육"};
+        int[] amounts={15000,5200,3200,120000,7600,29000};
+        int[] hours={18,15,13,12,11,10};
+        long total=-8000;
+        for(int i=0;i<names.length;i++){
+            Entry e=purchase(epoch(today)+hours[i]*3600000L+60000*(11+4*i),amounts[i],1);
+            e.source=card.name;e.name=names[i];e.category=cats[i];card.use(e);
+            if(i==3){e.discountType=Billing.FIXED;e.discountValue=8000;}
+            a.db.save(e,false);total+=e.amount;
+        }
+        assertEquals(total,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(total,new Summary(a.db.list(day(today))).spent);
+        assertEquals(total,new Summary(a.db.list(week(today))).spent);
+        List<Entry> dec=a.db.list(a.period);
+        assertEquals(6,dec.size());assertEquals(0,statement(2026,12));assertEquals(total,statement(2027,1));
+        for(Entry row:dec){
+            assertEquals(today,row.date());assertEquals(LocalDate.of(2027,1,14),dateOf(row.billAt));
+            assertEquals(0,row.original().billAt);assertEquals(row.at,row.original().at);
+        }
+        assertEquals(5200,new Summary(LocalAI.query("이번 달 카페",today,1,a.period).filter(dec)).spent);
+        a.tab(0);render(a,false,"approvalHome");
+        a.tab(1);render(a,false,"approvalList");render(a,true,"approvalWide");
+        assertNotNull(find(a.root,"1월 14일 청구"));
+        tap(a,"카드 청구");assertEquals(YearMonth.of(2027,1),a.cards.statementMonth);
+        assertNotNull(find(a.root,"12월 22일 사용"));render(a,true,"separateStatement");
+        tap(a,"모퉁이커피");assertEquals(today,a.edit.date());assertEquals(15,a.edit.time().getHour());
+        tap(a,"변경 저장");assertEquals("bills",a.page);assertEquals("2026-12",a.period.monthKey());
+        a.back();assertEquals("2026-12",a.period.monthKey());
+        StringWriter csv=new StringWriter();a.writeCsv(csv,a.period);
+        assertEquals(6,Statement.read(HistoryTest.input(csv.toString()),a.period).items.size());
+        assertEquals(0,a.db.raw(month(YearMonth.of(2027,1),1)).size());
+    }
+    @Test public void januaryDebitDoesNotDuplicateDecemberApproval(){
+        a.db.saveCard(new Billing.Card("삼성카드",14,31),null);
+        Entry purchase=NoticeParser.parse("삼성카드 승인","5,200원 일시불 12/22 17:42 모퉁이커피","삼성카드",at(2026,12,22)).entry;
+        Entry payment=NoticeParser.parse("한빛은행 출금","삼성카드 대금 5,200원","한빛은행",at(2027,1,14)).entry;
+        assertEquals(MOVE,payment.kind);assertTrue(a.db.accept(purchase,true));assertTrue(a.db.accept(payment,true));
+        assertEquals(5200,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));assertEquals(5200,statement(2027,1));
+        assertEquals(1,a.db.list(day(LocalDate.of(2027,1,14))).size());
+        assertEquals(MOVE,a.db.list(day(LocalDate.of(2027,1,14))).get(0).kind);
+    }
+    @Test public void savedCardSettingsAffectStatementOnly(){
+        a.pref.edit().putInt("start",25).commit();a.refresh();
+        Entry e=purchase(at(2026,12,24),39000,1);a.db.save(e,false);
+        Entry other=purchase(at(2026,12,25),18000,1);a.db.save(other,false);
+        assertEquals(1,a.db.saveCard(new Billing.Card("삼성카드",14,31),a.period));
+        assertEquals(39000,new Summary(a.db.list(a.period)).spent);
+        assertEquals(18000,sum(a.db,2026,12,25));
+        assertEquals(39000,statement(2027,1));
+        assertEquals(1,a.db.saveCard(new Billing.Card("삼성카드",28,25),a.period));
+        assertEquals(39000,statement(2026,12));assertEquals(0,statement(2027,1));
+        assertEquals(39000,new Summary(a.db.list(a.period)).spent);
+        assertEquals(e.at,a.db.find(e.id).at);
+        assertEquals(39000,new Summary(a.db.list(day(e.date()))).spent);
+    }
+    @Test public void sheetKeepsApprovalColumnSeparate()throws Exception{
+        Span december=month(YearMonth.of(2026,12),1);
+        for(String dates:new String[]{"결제일,날짜","카드결제일,거래일자","청구일,승인일","납부일,이용일자"}){
+            History data=Statement.read(HistoryTest.input(dates+",가맹점명,승인금액,카드사\n"+
+                "2027-01-14,2026-12-22,서점,15000,한빛카드\n"+
+                "14일,2026-12-22,도서관,3000,한빛카드\n"),december);
+            assertEquals(0,data.invalid);assertEquals(2,data.items.size());
+            for(Entry e:data.items){
+                assertEquals(today,e.date());assertEquals(LocalDate.of(2027,1,14),Billing.first(e));
+            }
+            assertEquals(18000,new Summary(Installments.project(data.items,december,1)).spent);
+            assertEquals(0,new Summary(Installments.statement(data.items,december,1)).spent);
+        }
+        History lone=Statement.read(HistoryTest.input("결제일,가맹점명,승인금액\n2026-12-22,서점,15000\n"),december);
+        assertEquals(today,lone.items.get(0).date());assertFalse(Billing.assigned(lone.items.get(0)));
+    }
+    @Test public void widgetUsesTransactionPeriodAfterRestart(){
+        LocalDate now=LocalDate.now();Entry e=purchase(epoch(now),35000,1);
+        e.discountType=Billing.FIXED;e.discountValue=1900;e.firstBill=now.plusMonths(2).toEpochDay();
+        a.db.save(e,false);a.db.close();Book.single=null;a.db=Book.open(a);
+        assertEquals(33100,BudgetWidget.Data.current(a).spent);
+        assertEquals(33100,new Summary(a.db.statement(YearMonth.from(now.plusMonths(2)))).spent);
+        assertEquals(0,new Summary(a.db.list(cycle(now.plusMonths(2),1))).spent);
+        a.db.remove(e.id);assertEquals(0,BudgetWidget.Data.current(a).spent);
+        assertTrue(a.db.statement(YearMonth.from(now.plusMonths(2))).isEmpty());
+    }
+    @Test public void monthlyPartsAndReversalBeforeFirstDebit(){
+        Entry e=purchase(at(2026,12,31),300000,3);
+        e.payDay=14;e.closeDay=31;e.rate=980;e.discountType=Billing.FIXED;e.discountValue=15000;
+        a.db.save(e,false);
+        List<Entry> charges=Billing.charges(e,1);
+        for(int i=0;i<3;i++){
+            Entry row=a.db.list(day(e.date().plusMonths(i))).get(0);
+            assertEquals(i+1,row.part);assertEquals(charges.get(i).amount,row.amount);
+            assertEquals(Billing.due(e,i),dateOf(row.billAt));
+            assertEquals(row.amount,new Summary(a.db.statement(YearMonth.from(dateOf(row.billAt)))).spent);
+        }
+        Entry refund=purchase(at(2027,1,3),300000,1);refund.kind=REFUND;a.db.save(refund,false);
+        assertEquals(0,statement(2027,1));assertEquals(0,statement(2027,2));
+        assertEquals(0,sum(a.db,2026,12,1)+sum(a.db,2027,1,1));assertEquals(0,sum(a.db,2027,2,1));
     }
 }

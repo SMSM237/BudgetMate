@@ -21,6 +21,7 @@ final class Ledger {
         long id,at,amount;
         int kind,months=1,part,first=1,rate;
         long principal,approval,fee,peer;
+        long billAt; // Only on budget rows, never persisted in place of the approval.
         String name="",source="",category=UN,memo="",pkg="",signature="";
         boolean confirmed,autoCategory,keepBilling,includesFirst,addToBudget;
         int payDay,closeDay,discountType;
@@ -32,12 +33,12 @@ final class Ledger {
             category=e.category;memo=e.memo;pkg=e.pkg;signature=e.signature;confirmed=e.confirmed;addToBudget=e.addToBudget;autoCategory=e.autoCategory;advances=e.advances;remaining=e.remaining;
             payDay=e.payDay;closeDay=e.closeDay;firstBill=e.firstBill;discountType=e.discountType;
             discountValue=e.discountValue;discountCap=e.discountCap;appliedDiscount=e.appliedDiscount;keepBilling=e.keepBilling;paidParts=e.paidParts;includesFirst=e.includesFirst;
-            months=e.months;first=e.first;rate=e.rate;fee=e.fee;peer=e.peer;part=e.part;principal=e.principal;approval=e.approval;}
+            months=e.months;first=e.first;rate=e.rate;fee=e.fee;peer=e.peer;part=e.part;principal=e.principal;approval=e.approval;billAt=e.billAt;}
         Entry original(){
             Entry t=new Entry(this);
             if(part==Billing.CREDIT)t.kind=SPEND;
             if(part==-1)t.kind=REFUND;
-            t.appliedDiscount=t.paidParts=0;t.includesFirst=false;
+            t.billAt=t.appliedDiscount=t.paidParts=0;t.includesFirst=false;
             if(part!=0){t.at=approval;t.amount=principal;t.principal=t.approval=t.fee=t.remaining=0;t.part=0;}
             return t;
         }

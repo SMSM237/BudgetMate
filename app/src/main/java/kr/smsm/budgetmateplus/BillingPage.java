@@ -87,7 +87,7 @@ final class BillingPage {
         choose.setContentDescription("결제 카드 선택");choose.setMaxWidth(a.dp(Math.max(132,a.pane()-130)));choose.setMinHeight(a.dp(40));
         a.press(card,this::choose);
         a.space(c,7);
-        LinearLayout date=a.full(c,a.row());a.flex(date,a.one(draft.months>1?"첫 결제일":"결제일",13.5f,SUB,true));
+        LinearLayout date=a.full(c,a.row());a.flex(date,a.one(draft.months>1?"첫 청구일":"카드 청구일",13.5f,SUB,true));
         TextView when=a.fit(date,a.chip(first(draft)+"  〉",a.primary,a.pale));
         when.setContentDescription("청구일 지정");when.setMinHeight(a.dp(40));a.press(date,this::firstDate);
         a.space(c,7);
@@ -95,8 +95,8 @@ final class BillingPage {
             TextView auto=a.fit(c,a.chip("자동 계산으로 복원",GREEN,0xffe5f7ee));a.press(auto,()->{draft.firstBill=0;a.show();});
         }else if(Repayments.firstSettled(draft))a.message(c,"1회차는 중도상환에 포함됐어요. 할인을 수정해도 실제 납부액은 그대로 두고 잔금을 다시 계산해요.");
         else if(!draft.advances.isEmpty())a.message(c,"중도상환 일정은 유지하고 할인 조건만 수정할 수 있어요.");
-        else if(draft.payDay==0)a.message(c,"결제일을 지정하지 않으면 거래일에 반영해요.");
-        else a.message(c,"매월 "+(draft.closeDay==31?"말일":draft.closeDay+"일")+" 마감 · 결제일 기준으로 지출에 반영해요.");
+        else if(draft.payDay==0)a.message(c,"가계부에는 거래일에 기록해요. 카드 청구일을 따로 지정할 수 있어요.");
+        else a.message(c,"매월 "+(draft.closeDay==31?"말일":draft.closeDay+"일")+" 마감 · 가계부 지출은 사용일에 기록해요.");
         a.space(c,12);a.line(c);a.space(c,13);
         LinearLayout offHead=a.heading(c,"청구할인",null);
         TextView compact=a.fit(offHead,a.chip("",GREEN,0xffe5f7ee));
@@ -136,7 +136,7 @@ final class BillingPage {
         if(draft.discountType!=NONE){
             a.space(c,10);
             a.message(c,Repayments.firstSettled(draft)?"청구할인은 1회차를 포함한 중도상환일에 한 번만 반영해요.":
-                draft.months>1?"승인 총액으로 계산한 할인을 첫 결제일에 한 번 빼요. 1회차 포함 중도상환을 기록하면 상환일에 반영해요.":"승인 금액을 기준으로 계산해요. 1원 미만은 버려요.");
+                draft.months>1?"승인 총액으로 계산한 할인을 첫 회차에 한 번 빼요. 1회차 포함 중도상환을 기록하면 상환일에 반영해요.":"승인 금액을 기준으로 계산해요. 1원 미만은 버려요.");
         }
         update.run();
     }
@@ -160,6 +160,8 @@ final class BillingPage {
         if(d>0){a.space(panel,7);a.full(panel,a.one(won(d)+" 할인",14,GREEN,true));}
         a.space(root,11);
         }
+        if(!paid)a.meta(root,draft.first>1?"가계부 시작일":"가계부 사용일",draft.date().toString(),INK);
+        if(assigned(draft)&&!paid)a.meta(root,plan?"첫 청구일":"카드 청구일",first(draft).toString(),GREEN);
         a.meta(root,"승인 금액",won(draft.amount),INK);
         a.meta(root,"청구할인",d>0?"−"+won(d):"없음",GREEN);
         if(plan&&draft.first>1)a.meta(root,"이전 회차 원금 제외","−"+won(draft.amount-Installments.outstanding(draft,draft.first-1)),SUB);
@@ -185,7 +187,7 @@ final class BillingPage {
                 line.setPadding(0,a.dp(7),0,0);
                 line.setTextColor(issue.isEmpty()?GREEN:RED);
                 long off=discount(edit);
-                String detail=Repayments.firstSettled(edit)?md(edit.advances.get(0).date)+" 1회차 포함 납부":md(first(edit))+(edit.months>1?" 첫 결제":" 결제");
+                String detail=Repayments.firstSettled(edit)?md(edit.advances.get(0).date)+" 1회차 포함 납부":md(edit.date())+(edit.first>1?" 시작":" 사용")+(assigned(edit)?"  ·  "+md(first(edit))+(edit.months>1?" 첫 청구":" 청구"):"");
                 if(off>0)detail+="  ·  "+won(off)+" 할인";
                 if(edit.months==1)detail+="  ·  "+won(edit.amount-off);
                 line.setText(issue.isEmpty()?detail:issue);

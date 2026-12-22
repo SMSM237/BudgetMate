@@ -95,7 +95,7 @@ abstract class BaseScreen extends Activity {
         TextView t=text(s,13,SUB,false);t.setLineSpacing(dp(3),1.05f);return full(p,t);
     }
     ImageView img(int id,int tint){
-        ImageView v=new ImageView(this);v.setImageBitmap(bitmap(this,id));
+        ImageView v=new ImageView(this);v.setImageResource(id);
         if(tint!=0)v.setColorFilter(tint,PorterDuff.Mode.SRC_IN);v.setScaleType(ImageView.ScaleType.FIT_CENTER);return v;
     }
     ImageView icon(LinearLayout p,int id,int size,int color){return add(p,img(id,color),size,size,0);}

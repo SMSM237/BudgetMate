@@ -10,8 +10,6 @@ import static kr.smsm.budgetmateplus.R.drawable.*;
 final class Art {
     static final int INK=0xff292622,SUB=0xff655f58,MUTE=0xff766f66,WHITE=0xffffffff,LINE=0xffdee2e7,FAINT=0xfff5f6f8,
         GOLD=0xffffc633,PALE=0xfffff1c9,GREEN=0xff118269,RED=0xffce3747,BLUE=0xff2265eb;
-    static final int[] PAL={0xffffbc29,0xff369e8c,0xff6c94e0,0xfff18560,0xffac86c6,0xff89b269,0xffe76c78,0xff7069c8,0xff996abb,0xff539fb9,0xffb58b5f,0xffda7292,0xff969eac,0xffa3a3a3};
-    static final int[] ICON={ic_fork,ic_bag,ic_car,ic_wallet,ic_coffee,ic_home,ic_plus,ic_tag,ic_paw,ic_list,ic_pin,ic_ai,ic_more,ic_bag};
     static int tint(int base,float value){
         return Color.rgb((int)(255+(Color.red(base)-255)*value),(int)(255+(Color.green(base)-255)*value),(int)(255+(Color.blue(base)-255)*value));
     }
@@ -195,7 +193,8 @@ final class Art {
     }
     static class Ring extends Painting {
         final Summary s;final java.util.List<String> keys;
-        Ring(Context c,Summary s){super(c);this.s=s;keys=s.categories();}
+        final boolean compact;
+        Ring(Context c,Summary s,boolean compact){super(c);this.s=s;this.compact=compact;keys=s.categories();}
         @Override protected void onDraw(Canvas c){
             c.save();c.scale(getWidth()/128f,getHeight()/128f);
             float angle=-90;long total=s.positive();RectF rect=new RectF(11,11,117,117);
@@ -204,7 +203,7 @@ final class Art {
             if(total>0){
                 for(int i=0;i<keys.size();i++){
                     String k=keys.get(i);float sweep=360f*Math.max(0,s.totals.get(k))/total;
-                    p.setColor(PAL[i%PAL.length]);
+                    p.setColor((compact&&keys.size()>4&&i>=3?CategoryIcons.REST:CategoryIcons.named(k)).color);
                     if(sweep>0)c.drawArc(rect,angle+Math.min(.95f,sweep/4),Math.max(.45f,sweep-1.9f),false,p);
                     angle+=sweep;
                 }

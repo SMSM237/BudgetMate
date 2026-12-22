@@ -30,13 +30,13 @@ final class Statement {
         List<String> h=new ArrayList<>();
         for(String v:row)h.add(LocalAI.norm(v.replaceAll("\\s*[(（]\\s*(원|KRW)\\s*[)）]","")));
         date=find(h,"거래일시","거래일자","거래일","이용일시","이용일자","이용일","사용일시","사용일자","사용일",
-            "승인일시","승인일자","승인일","결제일시","결제일자","결제일","일시","일자","날짜","date");
+            "승인일시","승인일자","승인일","일시","일자","날짜","date","결제일시","결제일자","결제일");
         if(date<0)return false;
         time=find(h,"거래시간","거래시각","거래시분초","승인시간","승인시각","이용시간","사용시간","결제시간","시간","시각","time");
         kind=find(h,"입출금구분","입출구분","입출금","거래구분","거래유형","종류","구분","승인구분","이용구분","type");
         rate=find(h,"연이율","연간할부수수료율","연할부수수료율","연수수료율");
         advances=find(h,"중도상환기록");budgetFlag=find(h,"예산반영");
-        payDay=find(h,"카드결제일","결제일자매월");closeDay=find(h,"이용마감일");firstBill=find(h,"첫결제일");
+        payDay=find(h,"카드결제일","결제일자매월","카드청구일","카드대금청구일","카드대금납부일","청구일","납부일");closeDay=find(h,"이용마감일");firstBill=find(h,"첫결제일");
         cashOff=find(h,"청구할인액","정액할인");rateOff=find(h,"청구할인율","정률할인");cap=find(h,"할인한도");
         first=find(h,"시작회차","기록시작회차");
         months=find(h,"할부개월","할부개월수","할부기간","할부개월개월","할부기간개월","할부기간월","할부월수","할부개수","할부","개월수","installments");
@@ -55,6 +55,11 @@ final class Statement {
         boolean cardValue=get(h,value).matches("(승인|이용|사용|국내이용|결제|원화승인)금액");
         card=cardValue||get(h,name).contains("가맹점")||get(h,date).startsWith("승인");
         own=get(h,kind).equals("종류")&&get(h,name).equals("사용처")&&get(h,source).equals("결제수단")&&get(h,category).equals("카테고리");
+        // A lone 결제일 is sometimes the only purchase date. Never reuse it as the statement date.
+        if(card&&!own&&payDay<0){
+            int due=find(h,"결제일","결제일자");
+            if(due!=date)payDay=due;
+        }
         return (value>=0||credit>=0||debit>=0)&&(name>=0||alt>=0);
     }
     static History read(InputStream in,Span range)throws IOException{
@@ -178,11 +183,11 @@ final class Statement {
         if(e.kind==SPEND){
             e.keepBilling=own;
             String pay=get(r,payDay),close=get(r,closeDay),initial=get(r,firstBill);
-            if(!pay.isEmpty()){
+            if(pay.matches("[0-9]{1,2}일?")){
                 e.payDay=Integer.parseInt(pay.replace("일",""));e.closeDay=close.isEmpty()?31:Integer.parseInt(close.replace("일",""));
                 if(e.payDay==0||e.closeDay==0)return null;
-            }
-            if(!initial.isEmpty())e.firstBill=LocalDate.parse(initial).toEpochDay();
+            }else if(!pay.isEmpty()&&!pay.equals("-")&&initial.isEmpty())initial=pay;
+            if(!initial.isEmpty())e.firstBill=dateOf(stamp(initial,"")).toEpochDay();
             long fixed=amount(get(r,cashOff));int percent=Installments.readRate(get(r,rateOff));
             if(fixed<0||fixed>0&&percent>0)return null;
             if(fixed>0){e.discountType=Billing.FIXED;e.discountValue=fixed;}

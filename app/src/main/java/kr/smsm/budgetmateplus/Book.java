@@ -5,6 +5,7 @@ import android.database.Cursor;
 import android.database.sqlite.*;
 import java.util.*;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import static kr.smsm.budgetmateplus.Ledger.*;
 
 final class Book extends SQLiteOpenHelper {
@@ -136,6 +137,10 @@ final class Book extends SQLiteOpenHelper {
             new String[]{""+low,""+epoch(s.to),""+epoch(s.from),""+low,""+epoch(s.to)});
     }
     List<Entry> list(Span s){return Installments.project(window(s),s,prefs.getInt("start",1));}
+    List<Entry> statement(YearMonth month){
+        Span span=Ledger.month(month,1);
+        return Installments.statement(window(span),span,prefs.getInt("start",1));
+    }
     private void clearLink(SQLiteDatabase db,long id){
         String key=Long.toString(id);
         // A linked saving uses the credit side only. Restore its original income

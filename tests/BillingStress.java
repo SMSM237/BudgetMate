@@ -5,6 +5,30 @@ import static kr.smsm.budgetmateplus.Ledger.*;
 import static kr.smsm.budgetmateplus.Repayments.*;
 
 public class BillingStress {
+    static void verifyPosting(Entry e,int start,long net){
+        Span all=new Span(e.date(),e.date().plusYears(7));
+        List<Entry> purchases=Collections.singletonList(e);
+        long spent=0,prepaid=0,billed=0;
+        YearMonth origin=YearMonth.from(cycle(e.date(),start).from);
+        for(Entry row:Installments.project(purchases,all,start)){
+            spent+=row.spend();
+            if(row.part==EARLY){
+                if(e.advances.stream().noneMatch(a->a.date.equals(row.date())))throw new AssertionError("repayment date");
+                prepaid+=row.spend();
+                continue;
+            }
+            int offset=row.part==Billing.CREDIT?0:row.part-e.first;
+            if(!month(origin.plusMonths(offset),start).has(row.date()))throw new AssertionError("budget month");
+            if(!dateOf(row.billAt).equals(Billing.due(e,offset)))throw new AssertionError("statement link");
+            if(offset==0&&row.at!=e.at)throw new AssertionError("approval time");
+        }
+        for(Entry row:Installments.statement(purchases,all,start)){
+            if(row.part==EARLY)throw new AssertionError("prepaid twice");
+            if(!row.date().equals(Billing.due(e,row.part==Billing.CREDIT?0:row.part-e.first)))throw new AssertionError("bill date");
+            billed+=row.spend();
+        }
+        if(spent!=net||spent!=prepaid+billed)throw new AssertionError("spending and billing totals");
+    }
     public static void main(String[] args){
         Random r=new Random(6002026);
         int plans=2000,count=0,targets=0;
@@ -42,6 +66,7 @@ public class BillingStress {
                     if(row.original().amount!=e.amount||row.original().at!=e.at)throw new AssertionError("approval");
                 }
                 if(principal!=e.amount||discount!=Billing.discount(e)||net!=e.amount+fees-discount)throw new AssertionError(i+" "+k);
+                verifyPosting(e,start,net);
                 count++;
             }
         }

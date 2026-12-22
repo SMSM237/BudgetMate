@@ -54,6 +54,8 @@ final class PaymentEditor {
                 r.part==Billing.CREDIT?"청구할인":r.part+"회";
             if(r.part==Repayments.EARLY&&r.date().isAfter(a.today))kind+=" 예정";
             lines.append("\n\n").append(r.date()).append("  ·  ").append(kind).append("    ").append(won(r.spend()));
+            long posted=Installments.budgetAt(e,r,a.start);
+            if(posted!=r.at)lines.append("\n가계부 반영일 ").append(dateOf(posted));
             total+=r.spend();if(r.part==Billing.CREDIT)continue;
             long capital=Billing.gross(r)-r.fee;
             lines.append("\n원금 ").append(won(capital)).append(r.part==Repayments.EARLY?" · 정산 ":" · 이자 ").append(won(r.fee));
@@ -108,7 +110,7 @@ final class PaymentEditor {
             };
             sync.run();a.watch(amount,v->sync.run());
             a.space(panel,6);
-            a.message(panel,Billing.assigned(e)?Billing.first(e)+"부터 매월 결제일에 반영해요.":e.first>1?"입력한 날짜부터 남은 "+(e.months-e.first+1)+"회만 반영해요. 이전 회차는 제외해요.":"이미 갚고 있다면 총 결제액을 적고 시작 회차를 바꾸세요.");
+            a.message(panel,Billing.assigned(e)?"가계부는 입력한 날짜부터 매달 한 회씩 기록해요. 첫 청구일은 "+Billing.first(e)+"이에요.":e.first>1?"입력한 날짜부터 남은 "+(e.months-e.first+1)+"회만 반영해요. 이전 회차는 제외해요.":"이미 갚고 있다면 총 결제액을 적고 시작 회차를 바꾸세요.");
             if(e.id>0){a.space(panel,4);a.message(panel,"수정과 삭제는 이 거래의 전체 회차에 적용돼요.");}
             a.press(panel,()->preview(a,e));
             if(e.id>0){a.space(c,10);a.full(c,a.button("중도상환",true,a.repayment::open));}

@@ -56,7 +56,7 @@ public class FirstPaymentTest {
         tap(a,"기간 단축");has("1,678,097원");has("17회");
         tap(a,"월 원금 줄이기");has("1,678,097원");has("23회");
         save();has("1,678,097원");assertNull(find(a.root,"1회차 포함"));
-        assertEquals(650000,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(650000,sum(a.db,2026,12,1));assertEquals(72961,sum(a.db,2027,1,1));
         assertEquals(72961,sum(a.db,2027,2,1));
         assertTrue(a.cards.billed(YearMonth.of(2027,1)).isEmpty());
         assertEquals(72961,new Summary(a.cards.billed(YearMonth.of(2027,2))).spent);
@@ -78,7 +78,7 @@ public class FirstPaymentTest {
         assertEquals(1678097,Billing.charges(imported,1).get(0).remaining);
         assertEquals(650000,Billing.charges(imported,1).get(0).amount);
         tap(a,"최근 기록 되돌리기");accept();
-        assertEquals(0,sum(a.db,2026,12,1));assertEquals(28002,sum(a.db,2027,1,1));
+        assertEquals(28002,sum(a.db,2026,12,1));assertEquals(100005,sum(a.db,2027,1,1));
         assertEquals(100005,sum(a.db,2027,2,1));assertFalse(firstSettled(a.db.find(e.id)));
     }
     @Test public void noPayDayAndSubsequentDebits(){
@@ -124,7 +124,7 @@ public class FirstPaymentTest {
         tap(a,"1회차 포함으로 수정");accept();
         has("1,678,097원");assertNull(find(a.root,"1회차 포함으로 수정"));
         Entry e=a.db.find(old.id);assertTrue(firstSettled(e));assertEquals(1,e.advances.size());
-        assertEquals(650000,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(650000,sum(a.db,2026,12,1));assertEquals(72961,sum(a.db,2027,1,1));
         assertEquals(72961,sum(a.db,2027,2,1));
     }
     @Test public void correctLegacyDebitWhenFirstAssumedPaid(){
@@ -147,7 +147,7 @@ public class FirstPaymentTest {
         tap(a,"회차 선택");
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().dismiss();
         tap(a,"1회차 포함 금액 입력  〉");fill("실제 납부액","300000");
-        save();assertEquals(300000,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        save();assertEquals(300000,sum(a.db,2026,12,1));assertEquals(78546,sum(a.db,2027,1,1));
         a.back();a.tab(1);render(a,false,"combinedList");
     }
 }

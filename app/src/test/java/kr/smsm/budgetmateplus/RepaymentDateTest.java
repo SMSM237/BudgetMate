@@ -61,16 +61,16 @@ public class RepaymentDateTest {
         Entry saved=a.db.find(e.id);
         assertEquals(1,saved.advances.size());assertEquals(bill,last(saved).date);
         assertEquals(2400100,balanceOn(saved,1,today));assertEquals(1678097,balanceOn(saved,1,bill));
-        assertEquals(0,sum(a.db,2026,12,1));assertEquals(650000,sum(a.db,2027,1,1));
+        assertEquals(0,sum(a.db,2026,12,1));assertEquals(650000+72961,sum(a.db,2027,1,1));
         assertTrue(a.cards.billed(YearMonth.from(bill)).isEmpty());
         assertEquals(72961,sum(a.db,2027,2,1));assertNotNull(find(a.root,"상환일 수정"));
         move(approved);
-        assertEquals(650000,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        assertEquals(650000,sum(a.db,2026,12,1));assertEquals(72961,sum(a.db,2027,1,1));
         assertEquals(1678097,balanceOn(a.db.find(e.id),1,today));
         move(bill.minusDays(5));
-        assertEquals(0,sum(a.db,2026,12,1));assertEquals(650000,sum(a.db,2027,1,1));
+        assertEquals(0,sum(a.db,2026,12,1));assertEquals(650000+72961,sum(a.db,2027,1,1));
         assertEquals(1,a.db.find(e.id).advances.size());
-        move(today);assertEquals(650000,sum(a.db,2026,12,1));assertEquals(0,sum(a.db,2027,1,1));
+        move(today);assertEquals(650000,sum(a.db,2026,12,1));assertEquals(72961,sum(a.db,2027,1,1));
         a.db.close();Book.single=null;a.db=Book.open(a);
         Entry restored=a.db.find(e.id);
         assertEquals(today,last(restored).date);assertEquals(1,restored.advances.size());
@@ -94,7 +94,8 @@ public class RepaymentDateTest {
         assertEquals(650000,sum(a.db,2026,12,1));move(bill);
         assertEquals(1,a.db.find(e.id).advances.size());assertEquals(0,sum(a.db,2026,12,1));
         tap(a,"최근 기록 되돌리기");accept();assertTrue(a.db.find(e.id).advances.isEmpty());
-        assertEquals(28002,sum(a.db,2027,1,1));assertEquals(100005,sum(a.db,2027,2,1));
+        assertEquals(28002,sum(a.db,2026,12,1));assertEquals(100005,sum(a.db,2027,1,1));
+        assertEquals(28002,new Summary(a.cards.billed(YearMonth.of(2027,1))).spent);
     }
     @Test public void earlierAndLaterBoundedByNeighbours(){
         Entry e=with(sample(),Advance.includingFirst(approved.plusDays(2),650000,0,false));
@@ -142,9 +143,9 @@ public class RepaymentDateTest {
         a.onActivityResult(HistoryPage.MIGRATE,Activity.RESULT_OK,new Intent().setData(u));HistoryTest.waitForPage();
         assertNotNull(a.history.error,a.history.plan);tap(a,"1건 저장");HistoryTest.waitForPage();
         Entry e=a.db.raw(cycle(approved,25)).get(0);assertTrue(firstSettled(e));
-        assertEquals(650000,sum(a.db,2026,11,25));assertEquals(0,sum(a.db,2026,12,25));
+        assertEquals(650000,sum(a.db,2026,11,25));assertEquals(72961,sum(a.db,2026,12,25));
         a.begin(a.db.list(day(today)).get(0));tap(a,"중도상환 관리");move(today.plusDays(3));
-        assertEquals(0,sum(a.db,2026,11,25));assertEquals(650000,sum(a.db,2026,12,25));
+        assertEquals(0,sum(a.db,2026,11,25));assertEquals(650000+72961,sum(a.db,2026,12,25));
         Entry updated=a.db.find(e.id);
         assertEquals(1678097,balanceAfter(updated,0,25));
         assertEquals(650000,last(updated).paid());assertEquals(1,updated.advances.size());

@@ -272,11 +272,9 @@ public class MainActivity extends BaseScreen {
     }
     void transaction(LinearLayout parent,Entry e,boolean date){transaction(parent,e,date,false);}
     void transaction(LinearLayout parent,Entry e,boolean date,boolean choose){
-        LinearLayout r=full(parent,row());r.setMinimumHeight(dp(52));
-        int ci=catIndex(e.category);
-        int color=e.kind==SAVING?BLUE:e.kind==INCOME?GREEN:e.excluded()?0xff7c8799:ci==0?0xffd46c32:ci==4?0xff925930:ci==1||ci==13?0xff00926e:PAL[ci];
-        int pic=e.kind==SAVING?ic_wallet:e.kind==INCOME?ic_in:e.kind==MOVE?ic_swap:e.kind==HOLD?ic_credit:ICON[ci];
-        emblem(r,pic,color,tint(color,.13f),35);space(r,10);
+        LinearLayout r=full(parent,row());r.setMinimumHeight(dp(e.billAt!=0||page.equals("bills")?62:52));
+        CategoryIcons art=CategoryIcons.of(e);
+        emblem(r,art.icon,art.color,tint(art.color,.13f),35);space(r,10);
         LinearLayout detail=flex(r,col());LinearLayout caption=full(detail,row());
         TextView name=flex(caption,one(e.name,15.3f,INK,true));
         if(e.salary()||e.budgetIncome()&&!choose){
@@ -292,7 +290,15 @@ public class MainActivity extends BaseScreen {
         if(e.part==Repayments.EARLY&&e.date().isAfter(today))timing="상환 예정"+(e.includesFirst?" · 1회차 포함":e.paidParts==0?"":" · "+Repayments.parts(e.paidParts));
         space(detail,2);full(detail,one((timing.isEmpty()?"":timing+" · ")+(e.pending()||e.kind==MOVE?"":e.salary()?"수입  ·  ":e.label()+"  ·  ")+e.source,12.1f,e.part!=0?GREEN:MUTE,false));
         if(e.appliedDiscount>0&&(e.part>0||e.includesFirst))full(detail,one("청구할인 −"+won(e.appliedDiscount),12,GREEN,true));
-        if(e.part==Billing.BILL&&e.appliedDiscount>0)full(detail,one("승인 "+won(e.principal)+"  ·  "+md(dateOf(e.approval)),11.5f,SUB,false));
+        if(page.equals("bills")){
+            String ref=md(dateOf(e.approval))+(e.first>1?" 기록 시작":" 사용");
+            if(e.part==Billing.BILL&&e.appliedDiscount>0)ref+="  ·  승인 "+won(e.principal);
+            full(detail,scale(one(ref,11.8f,SUB,false),10,12));
+        }else if(e.billAt!=0){
+            String ref=md(dateOf(e.billAt))+" 청구";
+            if(e.part==Billing.BILL&&e.appliedDiscount>0)ref="승인 "+won(e.principal)+"  ·  "+ref;
+            full(detail,scale(one(ref,11.8f,SUB,false),10,12));
+        }else if(e.part==Billing.BILL&&e.appliedDiscount>0)full(detail,one("승인 "+won(e.principal),11.5f,SUB,false));
         space(r,6);LinearLayout right=fit(r,col());right.setGravity(Gravity.RIGHT);
         TextView a=fit(right,one(e.signed(),15.2f,e.excluded()?MUTE:e.kind==SAVING?BLUE:e.kind==SPEND?INK:GREEN,true));
         if(e.amount>99999999)a.setTextSize(12);
@@ -308,18 +314,17 @@ public class MainActivity extends BaseScreen {
             space(c,14);message(c,"지출이 생기면 카테고리별 비중을 보여드려요.");space(c,8);return;
         }
         space(c,13);
-        LinearLayout r=full(c,row());int dia=pane()<332?86:110;
-        Ring ring=new Ring(this,s);add(r,ring,dia,dia,0);space(r,12);LinearLayout rows=flex(r,col());
+        LinearLayout r=full(c,row());int dia=pane()<360?80:100;
+        Ring ring=new Ring(this,s,mini);add(r,ring,dia,dia,0);space(r,9);LinearLayout rows=flex(r,col());
         List<String> cs=s.categories();
         for(int j=0;j<cs.size();j++){
-            int index=j;
             boolean merged=mini&&cs.size()>4&&j==3;
             String k=merged?"그 외":cs.get(j);long value=0;
             for(int i=j;i<(merged?cs.size():j+1);i++)value+=s.totals.get(cs.get(i));
             LinearLayout item=full(rows,row());item.setMinimumHeight(dp(mini?27:35));
-            View dot=new View(this);dot.setBackground(shape(PAL[index%PAL.length],9,0));add(item,dot,8,8,0);space(item,5);
+            CategoryIcons art=CategoryIcons.named(k);icon(item,art.icon,18,art.color);space(item,5);
             add(item,scale(one(k,13,SUB,true),9,13),0,24,1);
-            if(pane()>=345&&s.positive()>0&&value>=0)fit(item,one(Math.round(100d*value/s.positive())+"%  ",11,MUTE,false));
+            if(pane()>=345&&s.positive()>0&&value>=0&&value<100000000)fit(item,one(Math.round(100d*value/s.positive())+"%  ",11,MUTE,false));
             fit(item,one(won(value),value>9999999?11.4f:12.8f,INK,true));
             press(item,()->{if(merged)openStats(2);else group(k+" 내역",span,k,SPEND,false);});
             if(merged)break;
@@ -815,7 +820,7 @@ public class MainActivity extends BaseScreen {
             billing.entry(c,amount,src);
             if(!edit.advances.isEmpty()&&Billing.assigned(edit)){src.setEnabled(false);src.setTextColor(SUB);}
         }
-        caption(c,edit.kind==SPEND&&edit.first>1?edit.first+"회차 반영일 · 시간":"날짜 · 시간");LinearLayout dates=full(c,row());
+        caption(c,edit.kind==SPEND?(edit.first>1?edit.first+"회차 반영일 · 시간":"사용일 · 시간"):"날짜 · 시간");LinearLayout dates=full(c,row());
         TextView date=button(edit.date().toString(),true,()->{
             LocalDate dt=edit.date();
             new DatePickerDialog(this,(v,y,m,d)->{edit.at=LocalDate.of(y,m+1,d).atTime(edit.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();show();},
@@ -831,9 +836,9 @@ public class MainActivity extends BaseScreen {
         heading(detail,categorize?"무엇을 구매하셨나요?":"메모",null);space(detail,10);
         EditText note=full(detail,field(edit.memo,categorize?"예) 고양이 모래 샀어요":"내용을 입력하세요",false));
         LinearLayout suggestion=full(detail,col());TextView category=button("",true,()->{
-            new AlertDialog.Builder(this).setTitle("카테고리").setItems(CATS,(d,i)->{
-                edit.category=CATS[i];automatic=false;pickedCategory=true;show();
-            }).show();
+            CategoryIcons.choose(this,"카테고리",edit.category,picked->{
+                edit.category=picked;automatic=false;pickedCategory=true;show();
+            });
         });
         Map<String,String> remembered=db.labels();
         int viewTicket=renderVersion;
@@ -850,9 +855,11 @@ public class MainActivity extends BaseScreen {
             if(automatic)edit.category=g.cat;
             related.setVisibility(!UN.equals(edit.category)&&!ImportCategories.key(edit).isEmpty()?View.VISIBLE:View.GONE);
             category.setText("카테고리    "+edit.category+"   〉");
+            CategoryIcons.named(edit.category).attach(this,category,21);
             suggestion.removeAllViews();space(suggestion,11);
             LinearLayout answer=full(suggestion,col());answer.setBackground(shape(warm?0xfffff8e6:0xffedf4ff,14,0));pad(answer,13,12);
-            LinearLayout row=full(answer,row());icon(row,ic_ai,19,primary);space(row,6);
+            LinearLayout row=full(answer,row());
+            CategoryIcons proposed=CategoryIcons.named(g.cat);icon(row,proposed.icon,19,proposed.color);space(row,6);
             flex(row,one(g.known()?(g.reason.startsWith("E5")?"E5 추천 · ":"추천 · ")+g.cat:"분류 확인 필요",14.2f,primary,true));
             space(answer,6);message(answer,pending[0]?"메모와 사용처를 확인하고 있어요.":g.reason);
             if(!ModelHost.failure.isEmpty())message(answer,"기본 분류만 적용했어요. 설정에서 모델을 확인해 주세요.");
@@ -914,13 +921,14 @@ public class MainActivity extends BaseScreen {
             if(edit.kind==INCOME&&!edit.salary()||edit.kind==MOVE||edit.kind==SAVING)edit.category=KIND[edit.kind];
             edit.confirmed=true;edit.autoCategory=false;
             boolean propagate=applyImported&&pickedCategory&&!UN.equals(edit.category)&&!ImportCategories.key(edit).isEmpty();
+            boolean newEntry=edit.id==0;
             int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null);
             BudgetWidget.refresh(this);
-            LocalDate applied=Repayments.firstSettled(edit)?edit.advances.get(0).date:Billing.first(edit);
-            if((edit.months<=1||Billing.active(edit))&&!period.has(applied)&&("home".equals(stack.peek())||"list".equals(stack.peek()))){
+            LocalDate applied=Repayments.firstSettled(edit)?edit.advances.get(0).date:edit.date();
+            if((edit.months<=1||newEntry)&&!period.has(applied)&&("home".equals(stack.peek())||"list".equals(stack.peek()))){
                 selectedMonth=YearMonth.from(cycle(applied,start).from);anchor=applied;
             }
-            toast(changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":Billing.active(edit)?md(applied)+" 결제일로 저장했어요.":"저장했어요.");back();
+            toast(changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":Billing.assigned(edit)?md(applied)+" 사용  ·  "+md(Billing.first(edit))+" 청구 예정":"저장했어요.");back();
         }));
         suggest.run();
     }
@@ -967,7 +975,7 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_list,"CSV 내보내기","현재 선택한 예산 기간 · 직접 저장",this::export);
         line(settings);space(settings,14);
         message(settings,"거래와 분류 규칙은 이 앱에만 저장됩니다. 앱을 삭제하면 데이터가 사라지므로 필요한 내역은 미리 내보내 주세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.6.3   ·   SMSM",12,MUTE,true));
+        space(settings,9);full(settings,text("예산메이트+ 0.6.4   ·   SMSM",12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;
