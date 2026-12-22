@@ -11,10 +11,15 @@ import static kr.smsm.budgetmateplus.Ledger.*;
 final class Book extends SQLiteOpenHelper {
     static volatile Book single;
     static synchronized Book open(Context c){
-        if(single==null)single=new Book(c.getApplicationContext());
+        if(single==null){
+            Book opened=new Book(c.getApplicationContext());
+            opened.getWritableDatabase(); // Replay an interrupted settings restore before the first read.
+            single=opened;
+        }
         return single;
     }
-    private final SharedPreferences prefs;
+    final SharedPreferences prefs;
+    @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);LedgerBackup.finishPending(db,prefs);}
     Book(Context c){super(c,"budget.db",null,7);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
     static void addBilling(SQLiteDatabase db){
         db.execSQL("CREATE TABLE card_schedule(normalized TEXT PRIMARY KEY,name TEXT NOT NULL,pay_day INTEGER NOT NULL,close_day INTEGER NOT NULL)");

@@ -29,8 +29,8 @@ public final class BudgetWidget extends AppWidgetProvider {
         Data(long limit,long spent,int left){this.limit=limit;this.spent=spent;this.left=left;}
         static Data current(Context c){
             LocalDate today=LocalDate.now();
-            Span cycle=cycle(today,MoneyListener.prefs(c).getInt("start",1));
             Book db=Book.open(c);
+            Span cycle=cycle(today,db.prefs.getInt("start",1));
             Summary summary=new Summary(db.list(cycle),today);
             return new Data(summary.budget(db.allowance(cycle)),summary.usage(),cycle.left(today));
         }

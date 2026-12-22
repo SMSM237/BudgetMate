@@ -65,8 +65,9 @@ final class HistoryPage {
         LinearLayout c=a.card(a.first);
         if(emptyBook()){
             LinearLayout migrate=a.card(a.first);
-            source(migrate,ic_list,"기존 예산메이트에서 옮기기","기존 앱을 지우지 마세요. 기존 앱에서 월별로 설정 → CSV 내보내기를 누른 뒤 여기서 파일을 함께 선택하세요. 거래만 복사하고 예산과 설정은 따로 지정해요.");
+            source(migrate,ic_list,"기존 예산메이트에서 옮기기","기존 앱을 지우지 마세요. 기존 앱에서 월별로 설정 → CSV 내보내기를 누른 뒤 여기서 파일을 함께 선택하세요. 가져온 뒤 카드별 일정과 설정을 확인하세요.");
             a.full(migrate,a.button("이전 버전 CSV 옮기기",true,this::migrate));
+            a.space(migrate,9);a.full(migrate,a.button("카드 및 설정 복구",true,a.backup.legacy::open));
         }
         if(!span.to.isAfter(span.from)){
             a.heading(c,"아직 시작하지 않은 기간이에요",null);a.space(c,9);a.message(c,"홈에서 이번 달이나 지난달을 선택해 주세요.");return;
@@ -142,7 +143,7 @@ final class HistoryPage {
             if(all.isEmpty())throw new SheetReader.Problem("옮길 수 있는 원거래가 없어요.");
             History h=new History(new Span(first,last.plusDays(1)),"이전 장부 "+files.size()+"개");
             h.items.addAll(all);h.invalid=invalid;h.backup=true;
-            h.notice="승인일 "+first+" ~ "+last+" · 예산과 분류 규칙, 알림 권한은 따로 설정하세요.";
+            h.notice="승인일 "+first+" ~ "+last+" · 거래 저장 후 카드와 설정을 복구할 수 있어요.";
             return h;
         });
     }
@@ -259,6 +260,7 @@ final class HistoryPage {
         if(data.invalid>0)captions.add("인식 불가 "+data.invalid+"건");
         if(!captions.isEmpty()){a.message(c,String.join("  ·  ",captions));a.space(c,8);}
         if(plan.rows.isEmpty()){
+            if(data.backup){a.space(c,9);a.full(c,a.button("카드 및 설정 복구",true,a.backup.legacy::open));}
             a.line(c);a.space(c,12);
             a.message(c,plan.known>0?"새로 저장할 거래가 없어요.":data.origin.equals(SmsInbox.SOURCE)?"기간 내 받은 문자에서 거래를 찾지 못했어요. 장문 문자나 채팅 메시지는 직접 붙여넣어 보세요.":data.origin.equals(SmsInbox.PASTE)?"금액과 승인·입출금 표시, 날짜를 확인해 주세요. 여러 문자는 빈 줄로 나눠 주세요.":data.origin.equals("남아 있는 알림")?
                 "가져올 수 있는 알림이 없어요. 이미 지웠거나 내용이 가려진 거래는 파일로 가져오세요.":
@@ -389,6 +391,9 @@ final class HistoryPage {
                 a.runOnUiThread(()->{
                     if(!live(id))return;
                     clear();calendar=false;BudgetWidget.refresh(a);a.tab(0);
+                    if(reviewed.data.backup)new AlertDialog.Builder(a).setTitle("카드 일정도 가져올까요?")
+                        .setMessage("거래에 남은 결제일과 이용 마감일을 확인할 수 있어요. 기존 앱 설정 화면에서 복사한 글자도 사용할 수 있어요.")
+                        .setNegativeButton("나중에",null).setPositiveButton("카드 및 설정 확인",(d,i)->a.backup.legacy.open()).show();
                     a.toast(n+"건을 저장했어요."+(n<selected.size()?" 새로 겹친 "+(selected.size()-n)+"건은 제외했어요.":""));
                 });
             }catch(RuntimeException failed){

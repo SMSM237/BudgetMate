@@ -14,7 +14,7 @@ public final class MoneyListener extends NotificationListenerService {
     static final String CHANGED="kr.smsm.budgetmateplus.LEDGER_CHANGED";
     static final ExecutorService worker=Executors.newSingleThreadExecutor();
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("options",Context.MODE_PRIVATE);}
-    static Set<String> sources(Context c){return new HashSet<>(prefs(c).getStringSet("apps",Collections.emptySet()));}
+    static Set<String> sources(Context c){return new HashSet<>(Book.open(c).prefs.getStringSet("apps",Collections.emptySet()));}
     static boolean access(Context c){
         return c.getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(new ComponentName(c,MoneyListener.class));
     }

@@ -49,11 +49,12 @@ public class MainActivity extends BaseScreen {
     boolean registered;
     String appFilter="";
     Set<String> checked;
+    final BackupPage backup=new BackupPage(this);
     final HistoryPage history=new HistoryPage(this);
     final RepaymentPage repayment=new RepaymentPage(this);
     final BillingPage billing=new BillingPage(this);
     final CardPage cards=new CardPage(this);
-    private boolean isForm(){return Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","test","settings","search","model","history").contains(page);}
+    private boolean isForm(){return Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","test","settings","search","model","history","backup","legacy").contains(page);}
     private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             if(!isForm()&&!isFinishing()){today=LocalDate.now();show();}
@@ -66,7 +67,7 @@ public class MainActivity extends BaseScreen {
             mode=state.getInt("mode",2);search=state.getString("search","");
             if(state.containsKey("month"))selectedMonth=YearMonth.parse(state.getString("month"));
             String p=state.getString("page","home");
-            if(Arrays.asList("home","list","stats","search","settings","notices","history").contains(p))page=p;
+            if(Arrays.asList("home","list","stats","search","settings","notices","history","backup").contains(p))page=p;
         }
         show();
     }
@@ -77,7 +78,7 @@ public class MainActivity extends BaseScreen {
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        if(BudgetWidget.OPEN.equals(intent.getAction())&&!Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","history","test").contains(page)){
+        if(BudgetWidget.OPEN.equals(intent.getAction())&&!Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","history","test","backup","legacy").contains(page)){
             today=LocalDate.now();selectedMonth=null;refresh();tab(0);
         }
     }
@@ -121,6 +122,8 @@ public class MainActivity extends BaseScreen {
             case "cards":cards.draw();break;
             case "bills":cards.statement();break;
             case "settings":settings();break;
+            case "backup":backup.draw();break;
+            case "legacy":backup.legacy.draw();break;
             case "history":history.draw();break;
             case "transfers":Transfers.render(this);break;
             case "widget":BudgetWidget.settings(this);break;
@@ -136,6 +139,8 @@ public class MainActivity extends BaseScreen {
     }
     @Override void back(){
         hide();if(page.equals("history")&&history.back())return;
+        if(page.equals("backup")&&backup.back())return;
+        if(page.equals("legacy"))backup.legacy.pasted="";
         if(!stack.isEmpty()){page=stack.pop();show();}
         else if(!page.equals("home"))tab(0);
         else finish();
@@ -1011,6 +1016,7 @@ public class MainActivity extends BaseScreen {
         boolean access=MoneyListener.access(this);
         setting(c,ic_credit,"카드별 결제일","결제일 · 이용 마감일  ·  "+db.cards().size()+"개 등록",cards::open);
         setting(c,ic_bell,"은행 · 카드 알림",(access?"접근 허용":"접근 꺼짐")+"  ·  "+MoneyListener.sources(this).size()+"개 앱 선택",this::openNotices);
+        setting(c,ic_shield,"백업 및 복원","전체 장부 · 카드 · 설정 · 기존 앱 이전",()->go("backup"));
         setting(c,ic_list,"이전 내역 가져오기","받은 문자 · 알림 · CSV · 엑셀",()->go("history"));
         setting(c,ic_swap,"내 계좌 이체","같은 금액의 입금과 출금 확인",()->go("transfers"));
         setting(c,BudgetWidget.car(this)?ic_car:ic_paw,"예산 위젯",
@@ -1044,10 +1050,10 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_ai,"저장한 분류 초기화","직접 기억시킨 분류 규칙만 삭제",()->new AlertDialog.Builder(this)
                 .setTitle("저장한 분류 규칙을 삭제할까요?").setMessage("이미 기록한 거래와 카테고리는 유지돼요.")
                 .setPositiveButton("초기화",(d,i)->{db.clearLabels();toast("분류 규칙을 초기화했어요.");}).setNegativeButton("취소",null).show());
-        setting(settings,ic_list,"CSV 내보내기","현재 선택한 예산 기간 · 직접 저장",this::export);
+        setting(settings,ic_list,"CSV 내보내기","선택 기간 거래만 · 설정 제외",this::export);
         line(settings);space(settings,14);
-        message(settings,"거래와 분류 규칙은 이 앱에만 저장됩니다. 앱을 삭제하면 데이터가 사라지므로 필요한 내역은 미리 내보내 주세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.7.0   ·   SMSM",12,MUTE,true));
+        message(settings,"앱을 지우면 기기 안의 장부도 삭제돼요. 앱을 바꾸기 전에는 ‘백업 및 복원’에서 카드와 설정까지 저장하세요.");
+        space(settings,9);full(settings,text("예산메이트+ 0.7.1-dev   ·   SMSM",12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;
@@ -1148,7 +1154,7 @@ public class MainActivity extends BaseScreen {
     Span exportSpan;
     void export(){
         exportSpan=period;
-        new AlertDialog.Builder(this).setTitle("거래를 CSV로 내보낼까요?").setMessage(period.title()+" 원거래와 메모를 평문 파일에 저장해요. 선택 기간에 승인한 거래의 결제일, 할인과 중도상환 기록을 함께 내보내요.")
+        new AlertDialog.Builder(this).setTitle("거래를 CSV로 내보낼까요?").setMessage(period.title()+" 원거래와 메모를 평문 파일에 저장해요. 거래의 결제일, 할인과 중도상환 기록을 포함해요. 등록한 카드 목록과 설정은 ‘백업 및 복원’에서 저장하세요.")
              .setNegativeButton("취소",null).setPositiveButton("저장 위치 선택",(d,i)->{
                 try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("text/csv").putExtra(Intent.EXTRA_TITLE,"BudgetMate-"+exportSpan.monthKey()+".csv"),208);}
@@ -1166,6 +1172,7 @@ public class MainActivity extends BaseScreen {
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
+        if(req==BackupPage.OPEN||req==BackupPage.SAVE){backup.result(req,code,data);return;}
         if(req==HistoryPage.MIGRATE){
             if(page.equals("history")&&code==RESULT_OK&&data!=null)history.restore(data);
             return;

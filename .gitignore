@@ -23,3 +23,5 @@ private/
 *.zip
 __pycache__/
 *.pyc
+
+*.bmb
