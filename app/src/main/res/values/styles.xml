@@ -1,0 +1,15 @@
+<resources>
+    <string name="widget_info">남은 예산과 사용률, 남은 날을 고양이와 확인하세요. 금액 숨김을 지원해요.</string>
+    <color name="gold">#FFCC38</color>
+    <style name="BudgetTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:colorAccent">#987000</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

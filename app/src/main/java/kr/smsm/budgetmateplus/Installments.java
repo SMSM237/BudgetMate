@@ -1,0 +1,171 @@
+package kr.smsm.budgetmateplus;
+
+import java.time.*;
+import java.math.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.regex.*;
+import static kr.smsm.budgetmateplus.Ledger.*;
+
+/** Store the approval once. Budget dates and won amounts are derived, never re-split. */
+final class Installments {
+    static final int MAX_TERM=60;
+    // 1 is a single payment, 0 requires review. Avoid reading a date, price or card suffix as a term.
+    private static final Pattern TERM=Pattern.compile("(?<!\\d)(\\d{1,3})\\s*개\\s*월|(?:할부|무이자)\\s*[:：(/\\-]?\\s*(\\d{1,2})(?![\\d,/.:원])(?:\\s*회)?(?=\\s|\\)|$)|(?<!\\d)(\\d{1,2})\\s*(?:회\\s*)?할부");
+    static int parse(String text,boolean column){
+        String compact=text.replaceAll("\\s+","");
+        if(compact.equals("확인필요"))return 0;
+        if(compact.contains("일시불"))return 1;
+        if(column&&compact.matches("\\d{1,2}(회|개월할부|개월무이자)")){
+            int m=Integer.parseInt(compact.replaceAll("[^0-9]",""));
+            return m<=1?1:m<=MAX_TERM?m:0;
+        }
+        if(column&&compact.matches("\\d{1,3}(?:\\.0+)?")){
+            int m=Integer.parseInt(compact.split("\\.")[0]);
+            return m<=1?1:m<=MAX_TERM?m:0;
+        }
+        if(compact.contains("할부")&&compact.matches(".*(회차|할부청구|할부납부|할부잔액|할부금납입|할부전환|할부변경|할부이자|할부수수료|\\d+회/\\d+).*"))return 0;
+        Matcher matcher=TERM.matcher(text);int value=-1;
+        while(matcher.find()){
+            String n=matcher.group(1)!=null?matcher.group(1):matcher.group(2)!=null?matcher.group(2):matcher.group(3);
+            int m=Integer.parseInt(n);
+            if(m>MAX_TERM||value!=-1&&value!=m)return 0;
+            value=m;
+        }
+        if(value!=-1)return Math.max(value,1);
+        return compact.contains("할부")||compact.contains("무이자")?0:1;
+    }
+    static long payment(long total,int months,int index){
+        if(months<1||index<0||index>=months)return 0;
+        return total/months+(index<total%months?1:0);
+    }
+    static String percent(int rate){return BigDecimal.valueOf(rate,2).stripTrailingZeros().toPlainString()+"%";}
+    static int readRate(String input){
+        String value=input.trim().replace("%","").replace(',','.');
+        if(value.isEmpty())return 0;
+        if(!value.matches("[0-9]{1,3}(?:[.][0-9]{1,2})?"))throw new IllegalArgumentException();
+        int bp=new BigDecimal(value).movePointRight(2).intValueExact();
+        if(bp>10000)throw new IllegalArgumentException();
+        return bp;
+    }
+    static long outstanding(Entry e,int i){
+        return e.months<=0?0:e.amount-e.amount/e.months*i-Math.min(i,e.amount%e.months);
+    }
+    // Estimated same-day monthly periods. Use a separate daily denominator in each calendar year.
+    static long fee(Entry e,int i){return fee(e,i,outstanding(e,i));}
+    static long fee(Entry e,int i,long balance){
+        if(e.rate<=0||e.months<=1||i<e.first-1||i>=e.months)return 0;
+        LocalDate from=e.date().plusMonths(i-e.first+1),end=e.date().plusMonths(i-e.first+2);
+        if(Billing.assigned(e)){
+            int offset=i-e.first+1;end=Billing.due(e,offset);
+            from=offset==0?(e.first==1?e.date():Billing.due(e,-1)):Billing.due(e,offset-1);
+        }
+        BigDecimal annual=BigDecimal.valueOf(balance).multiply(BigDecimal.valueOf(e.rate,4));
+        BigDecimal value=BigDecimal.ZERO;
+        while(from.isBefore(end)){
+            LocalDate to=from.withDayOfYear(1).plusYears(1);
+            if(end.isBefore(to))to=end;
+            value=value.add(annual.multiply(BigDecimal.valueOf(ChronoUnit.DAYS.between(from,to)))
+                .divide(BigDecimal.valueOf(from.lengthOfYear()),12,RoundingMode.HALF_UP));
+            from=to;
+        }
+        return value.setScale(0,RoundingMode.HALF_UP).longValueExact();
+    }
+    static long charge(Entry e,int i){return payment(e.amount,e.months,i)+fee(e,i);}
+    static String note(Entry e){
+        if(e.months==0)return "할부 개월 수 확인 필요 · 합계 제외";
+        if(e.months==1)return "일시불";
+        if(!e.advances.isEmpty())return e.months+"개월 할부 · 중도상환 "+e.advances.size()+"건 포함";
+        return e.months+"개월 할부 · "+(e.first==1?"첫 회 ":e.first+"회차 ")+won(charge(e,e.first-1))+(e.rate>0?" (추정)":"");
+    }
+    static LocalDate due(LocalDate date,int index,int start){
+        if(index==0)return date;
+        LocalDate nominal=date.plusMonths(index);
+        if(start==1)return nominal;
+        // A short February must not merge two charges into the same custom budget period.
+        Span period=month(YearMonth.from(cycle(date,start).from).plusMonths(index),start);
+        if(nominal.isBefore(period.from))return period.from;
+        return nominal.isBefore(period.to)?nominal:period.to.minusDays(1);
+    }
+    static long dueAt(Entry e,int index,int start){
+        int offset=index-e.first+1;
+        if(Billing.assigned(e))return Billing.due(e,offset).atTime(e.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        if(offset==0)return e.at;
+        return due(e.date(),offset,start).atTime(e.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+    static Entry part(Entry e,int i,int start){
+        Entry row=new Entry(e);row.principal=e.amount;row.approval=e.at;row.part=i+1;
+        row.fee=fee(e,i);row.amount=payment(e.amount,e.months,i)+row.fee;row.at=dueAt(e,i,start);return row;
+    }
+    static String matchKey(Entry e){
+        String title=LocalAI.norm(e.name),source=LocalAI.norm(e.source);
+        if(title.length()<2||source.isEmpty()||title.matches("카드결제|출금|결제|입금|은행|카드"))return "";
+        return e.amount+"/"+title+"/"+source;
+    }
+    /** Apply a full refund to a unique, still active plan for the same merchant and payment source. */
+    static List<Entry> project(List<Entry> originals,Span span,int start){
+        List<Entry> result=new ArrayList<>();
+        Map<String,List<Entry>> plans=new HashMap<>();
+        List<Entry> refunds=new ArrayList<>();
+        for(Entry e:originals){
+            if(e.peer>0){
+                if(span.has(e.date())){Entry moved=new Entry(e);moved.kind=MOVE;moved.category="내 계좌 이체";result.add(moved);}
+                continue;
+            }
+            if(e.kind==SPEND&&(e.months>1||e.months==1&&Billing.active(e))){
+                if(Billing.first(e).plusMonths(e.months+3).isBefore(span.from))continue;
+                String key=matchKey(e);plans.computeIfAbsent(key,k->new ArrayList<>()).add(e);
+            }else if(e.kind==REFUND)refunds.add(e);
+            else if(span.has(e.date()))result.add(e);
+        }
+        // Only link a reversal when the transaction is unambiguous. An ordinary
+        // purchase of the same value from that shop could be the one reversed.
+        Map<String,List<Entry>> singles=new HashMap<>();
+        if(!plans.isEmpty()&&!refunds.isEmpty())for(Entry t:originals){
+            if(t.peer>0||t.kind!=SPEND||t.months!=1||Billing.active(t))continue;
+            String k=matchKey(t);if(plans.containsKey(k))singles.computeIfAbsent(k,ignored->new ArrayList<>()).add(t);
+        }
+        Map<Entry,Entry> canceled=new IdentityHashMap<>();
+        refunds.sort(Comparator.comparingLong(e->e.at));
+        for(Entry refund:refunds){
+            String key=matchKey(refund);Entry match=null;
+            if(!key.isEmpty())for(Entry plan:plans.getOrDefault(key,Collections.emptyList())){
+                long until=dueAt(plan,plan.months-1,start);
+                if(plan.months==1)until=epoch(Billing.first(plan).plusMonths(3).plusDays(1));
+                if(canceled.containsKey(plan)||plan.at>refund.at||until<refund.at)continue;
+                if(match!=null){match=null;break;}
+                match=plan;
+            }
+            if(match!=null)for(Entry single:singles.getOrDefault(key,Collections.emptyList())){
+                if(single.at>=match.at&&single.at<=refund.at){match=null;break;}
+            }
+            if(match!=null)canceled.put(match,refund);
+            else if(span.has(refund.date()))result.add(refund);
+        }
+        long end=epoch(span.to);
+        for(List<Entry> group:plans.values())for(Entry plan:group){
+            Entry cancel=canceled.get(plan);long charged=0;
+            if(!plan.advances.isEmpty()||Billing.active(plan)){
+                for(Entry row:Billing.charges(plan,start)){
+                    if(row.at>=end||cancel!=null&&row.at>cancel.at)continue;
+                    charged+=row.part==Billing.CREDIT?-row.amount:row.amount-row.fee;
+                    if(span.has(row.date()))result.add(row);
+                }
+            }else for(int i=plan.first-1;i<plan.months;i++){
+                long at=dueAt(plan,i,start);
+                if(at>=end||cancel!=null&&at>cancel.at)break;
+                charged+=payment(plan.amount,plan.months,i);
+                if(span.has(dateOf(at)))result.add(part(plan,i,start));
+            }
+            if(cancel!=null&&span.has(cancel.date())){
+                Entry reversal=new Entry(cancel);
+                reversal.principal=cancel.amount;reversal.approval=cancel.at;
+                reversal.amount=Math.abs(charged);if(charged<0)reversal.kind=SPEND;reversal.part=-1;reversal.reversalOf=plan.id;
+                if(UN.equals(reversal.category))reversal.category=plan.category;
+                result.add(reversal);
+            }
+        }
+        result.sort(Comparator.comparingLong((Entry e)->e.at).thenComparingLong(e->e.id).reversed());
+        return result;
+    }
+}

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="kr.smsm.budgetmateplus.mobile" android:versionCode="8" android:versionName="0.6.2">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37" />
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-feature android:name="android.hardware.telephony" android:required="false"/>
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>
+    </queries>
+    <application android:extractNativeLibs="false" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher"
+        android:label="예산메이트+ 0.6.2" android:allowBackup="false"
+        android:fullBackupContent="false" android:dataExtractionRules="@xml/extraction"
+        android:resizeableActivity="true" android:theme="@style/BudgetTheme"
+        android:supportsRtl="false" android:usesCleartextTraffic="false">
+        <activity android:name="kr.smsm.budgetmateplus.MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:windowSoftInputMode="adjustResize" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name="kr.smsm.budgetmateplus.MoneyListener" android:label="예산메이트+ 0.6.2"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="false">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <receiver android:name="kr.smsm.budgetmateplus.BudgetWidget" android:exported="false" android:label="예산메이트+ 0.6.2 · 고양이 예산">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.DATE_CHANGED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/budget_widget_info"/>
+        </receiver>
+    </application>
+</manifest>

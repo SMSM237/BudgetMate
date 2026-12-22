@@ -1,0 +1,290 @@
+package kr.smsm.budgetmateplus;
+
+import android.content.*;
+import android.database.Cursor;
+import android.database.sqlite.*;
+import java.util.*;
+import java.time.LocalDate;
+import static kr.smsm.budgetmateplus.Ledger.*;
+
+final class Book extends SQLiteOpenHelper {
+    static volatile Book single;
+    static synchronized Book open(Context c){
+        if(single==null)single=new Book(c.getApplicationContext());
+        return single;
+    }
+    private final SharedPreferences prefs;
+    Book(Context c){super(c,"budget.db",null,5);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
+    static void addBilling(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE card_schedule(normalized TEXT PRIMARY KEY,name TEXT NOT NULL,pay_day INTEGER NOT NULL,close_day INTEGER NOT NULL)");
+        for(String field:new String[]{"pay_day","close_day","first_bill","discount_type","discount_value","discount_cap"})
+            db.execSQL("ALTER TABLE tx ADD COLUMN "+field+" INTEGER NOT NULL DEFAULT 0");
+    }
+    @Override public void onCreate(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE tx(id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL, amount INTEGER NOT NULL, kind INTEGER NOT NULL, title TEXT NOT NULL, source TEXT, category TEXT, memo TEXT, pkg TEXT, signature TEXT, confirmed INTEGER NOT NULL DEFAULT 0, months INTEGER NOT NULL DEFAULT 1, first_part INTEGER NOT NULL DEFAULT 1, annual_bp INTEGER NOT NULL DEFAULT 0, peer INTEGER NOT NULL DEFAULT 0, auto_category INTEGER NOT NULL DEFAULT 0, advances TEXT NOT NULL DEFAULT '')");
+        addBilling(db);
+        db.execSQL("CREATE INDEX chronology ON tx(stamp DESC)");
+        db.execSQL("CREATE TABLE labels(token TEXT PRIMARY KEY,category TEXT)");
+        db.execSQL("CREATE TABLE budget(period TEXT PRIMARY KEY,amount INTEGER)");
+    }
+    @Override public void onUpgrade(SQLiteDatabase db,int old,int target){
+        if(old==1)db.execSQL("ALTER TABLE tx ADD COLUMN months INTEGER NOT NULL DEFAULT 1");
+        if(old<3&&target>=3){
+            db.execSQL("ALTER TABLE tx ADD COLUMN first_part INTEGER NOT NULL DEFAULT 1");
+            db.execSQL("ALTER TABLE tx ADD COLUMN annual_bp INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE tx ADD COLUMN peer INTEGER NOT NULL DEFAULT 0");
+        }
+        if(old<4&&target>=4){
+            db.execSQL("ALTER TABLE tx ADD COLUMN auto_category INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE tx ADD COLUMN advances TEXT NOT NULL DEFAULT ''");
+        }
+        if(old<5&&target>=5)addBilling(db);
+    }
+    Map<String,Billing.Card> cards(){
+        Map<String,Billing.Card> out=new LinkedHashMap<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT normalized,name,pay_day,close_day FROM card_schedule ORDER BY pay_day,name",null)){
+            while(c.moveToNext())out.put(c.getString(0),new Billing.Card(c.getString(1),c.getInt(2),c.getInt(3)));
+        }
+        return out;
+    }
+    void removeCard(String name){
+        getWritableDatabase().delete("card_schedule","normalized=?",new String[]{Billing.key(name)});
+    }
+    List<Entry> matching(Billing.Card card,Span span){
+        List<Entry> rows=new ArrayList<>();String key=Billing.key(card.name);
+        for(Entry t:raw(span))if(t.kind==SPEND&&t.peer<=0&&t.advances.isEmpty()&&t.firstBill==0&&
+            Billing.key(t.source).equals(key)&&(t.payDay!=card.day||t.closeDay!=card.close))rows.add(t);
+        return rows;
+    }
+    int saveCard(Billing.Card card,Span apply){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            ContentValues row=new ContentValues();row.put("name",card.name);row.put("normalized",Billing.key(card.name));
+            row.put("pay_day",card.day);row.put("close_day",card.close);
+            if(db.insertWithOnConflict("card_schedule",null,row,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new SQLiteException();
+            int n=0;
+            if(apply!=null){
+                row.remove("name");row.remove("normalized");
+                for(Entry e:matching(card,apply))n+=db.update("tx",row,"id=?",new String[]{""+e.id});
+            }
+            db.setTransactionSuccessful();return n;
+        }finally{db.endTransaction();}
+    }
+    long limit(Span span){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT amount FROM budget WHERE period<=? ORDER BY period DESC LIMIT 1",new String[]{span.monthKey()})){
+            return c.moveToFirst()?c.getLong(0):0;
+        }
+    }
+    void setLimit(Span span,long amount){
+        ContentValues v=new ContentValues();v.put("period",span.monthKey());v.put("amount",amount);
+        getWritableDatabase().insertWithOnConflict("budget",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+    }
+    void moveActiveLimit(Span old,Span next) {
+        if(old.monthKey().equals(next.monthKey()))return;
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            long previous=limit(old);
+            if(previous>0){
+                setLimit(next,previous);
+                if(next.from.isBefore(old.from))db.delete("budget","period=?",new String[]{old.monthKey()});
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
+    Map<String,String> labels(){
+        Map<String,String> out=new HashMap<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT token,category FROM labels",null)){
+            while(c.moveToNext())out.put(c.getString(0),c.getString(1));
+        }
+        return out;
+    }
+    private void remember(String key,String category){
+        ContentValues v=new ContentValues();v.put("token",key);v.put("category",category);
+        getWritableDatabase().insertWithOnConflict("labels",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+    }
+    void clearLabels(){getWritableDatabase().delete("labels",null,null);}
+    List<Entry> query(long low,long high){
+        return read("stamp>=? AND stamp<?",new String[]{""+low,""+high});
+    }
+    List<Entry> read(String where,String[] args){
+        List<Entry> list=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT * FROM tx WHERE "+where+" ORDER BY stamp DESC,id DESC",args)){
+            while(c.moveToNext()){
+                Entry t=new Entry();
+                t.id=c.getLong(0);t.at=c.getLong(1);t.amount=c.getLong(2);t.kind=c.getInt(3);
+                t.name=c.getString(4);t.source=c.getString(5);t.category=c.getString(6);
+                t.memo=c.getString(7);t.pkg=c.getString(8);t.signature=c.getString(9);t.confirmed=c.getInt(10)==1;t.months=c.getInt(11);t.first=c.getInt(12);t.rate=c.getInt(13);t.peer=c.getLong(14);
+                t.autoCategory=c.getInt(15)!=0;t.advances=Repayments.decode(c.getString(16));
+                t.payDay=c.getInt(17);t.closeDay=c.getInt(18);t.firstBill=c.getLong(19);t.discountType=c.getInt(20);
+                t.discountValue=c.getLong(21);t.discountCap=c.getLong(22);t.keepBilling=true;
+                list.add(t);
+            }
+        }
+        return list;
+    }
+    List<Entry> raw(Span s){return query(epoch(s.from),epoch(s.to));}
+    List<Entry> window(Span s){
+        long low=epoch(s.from.minusMonths(Installments.MAX_TERM+16));
+        return read("stamp>=? AND stamp<? AND (stamp>=? OR months>1 OR kind=3 OR pay_day>0 OR first_bill<>0 OR discount_type<>0 OR "+
+            "(kind=0 AND amount IN (SELECT amount FROM tx WHERE kind=0 AND (months>1 OR pay_day>0 OR first_bill<>0 OR discount_type<>0) AND stamp>=? AND stamp<?)))",
+            new String[]{""+low,""+epoch(s.to),""+epoch(s.from),""+low,""+epoch(s.to)});
+    }
+    List<Entry> list(Span s){return Installments.project(window(s),s,prefs.getInt("start",1));}
+    private void clearLink(SQLiteDatabase db,long id){
+        String key=Long.toString(id);
+        db.execSQL("UPDATE tx SET peer=0 WHERE id=? OR peer=? OR peer=?",new Object[]{key,key,"-"+key});
+    }
+    void unlink(long id){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{clearLink(db,id);db.setTransactionSuccessful();}finally{db.endTransaction();}
+    }
+    void remove(long id){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{clearLink(db,id);db.delete("tx","id=?",new String[]{""+id});db.setTransactionSuccessful();}
+        finally{db.endTransaction();}
+    }
+    List<Transfers.Pair> candidates(Span s){
+        return Transfers.find(query(epoch(s.from)-Transfers.GAP,epoch(s.to)+Transfers.GAP),s);
+    }
+    boolean pair(Transfers.Pair pair,boolean own){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            List<Entry> rows=read("id=? OR id=?",new String[]{""+pair.debit.id,""+pair.credit.id});
+            if(rows.size()!=2)return false;
+            Entry out=rows.get(0).kind==SPEND?rows.get(0):rows.get(1);
+            Entry in=out==rows.get(0)?rows.get(1):rows.get(0);
+            if(!Transfers.compatible(out,in)||out.id!=pair.debit.id||in.id!=pair.credit.id||
+                out.at!=pair.debit.at||in.at!=pair.credit.at||out.amount!=pair.debit.amount||
+                !in.name.equals(pair.credit.name)||!out.name.equals(pair.debit.name)||
+                !in.source.equals(pair.credit.source)||!out.source.equals(pair.debit.source))return false;
+            int sign=own?1:-1;
+            db.execSQL("UPDATE tx SET peer=? WHERE id=?",new Object[]{sign*in.id,out.id});
+            db.execSQL("UPDATE tx SET peer=? WHERE id=?",new Object[]{sign*out.id,in.id});
+            db.setTransactionSuccessful();return true;
+        }finally{db.endTransaction();}
+    }
+    Entry find(long id){
+        List<Entry> entries=read("id=?",new String[]{""+id});
+        return entries.isEmpty()?null:entries.get(0);
+    }
+    boolean refunded(Entry e,LocalDate until){
+        int start=prefs.getInt("start",1);
+        if(Installments.matchKey(e).isEmpty())return false;
+        Span span=new Span(e.date(),until.plusDays(1));
+        List<Entry> matching=read("amount=? AND (kind=0 OR kind=3) AND stamp>=? AND stamp<?",
+            new String[]{""+e.amount,""+epoch(e.date().minusMonths(Installments.MAX_TERM+16)),""+epoch(span.to)});
+        for(Entry r:Installments.project(matching,span,start))if(r.reversalOf==e.id)return true;
+        return false;
+    }
+    boolean replaceAdvances(Entry original,Entry next){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            Entry saved=find(original.id);
+            if(saved==null||!Repayments.sameTerms(saved,original))return false;
+            if(!next.advances.isEmpty()&&next.advances.size()>=original.advances.size()&&refunded(saved,Repayments.last(next).date))return false;
+            Entry test=new Entry(saved);test.advances=next.advances;
+            Repayments.schedule(test,prefs.getInt("start",1));
+            ContentValues values=new ContentValues();values.put("advances",Repayments.encode(test.advances));
+            if(db.update("tx",values,"id=?",new String[]{""+original.id})!=1)return false;
+            db.setTransactionSuccessful();return true;
+        }finally{db.endTransaction();}
+    }
+    int saveAndRefresh(Entry t,boolean learn,Span span){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            save(t,learn);
+            int n=span==null?0:refreshImported(span,t);
+            db.setTransactionSuccessful();return n;
+        }finally{db.endTransaction();}
+    }
+    int refreshImported(Span span,Entry only){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            Map<Long,String> changes=ImportCategories.changes(raw(span),
+                only==null?labels():Collections.emptyMap(),only);
+            int n=0;
+            for(Map.Entry<Long,String> change:changes.entrySet()){
+                ContentValues v=new ContentValues();v.put("category",change.getValue());v.put("auto_category",1);
+                n+=db.update("tx",v,"id=? AND confirmed=0 AND kind=0 AND peer<=0 AND signature LIKE 'file:%' AND (category=? OR auto_category=1)",
+                    new String[]{""+change.getKey(),UN});
+            }
+            db.setTransactionSuccessful();return n;
+        }finally{db.endTransaction();}
+    }
+    void save(Entry t,boolean learn){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            if(t.part!=0||t.months<0||t.months>Installments.MAX_TERM||t.months>t.amount)throw new IllegalArgumentException();
+            if(t.kind!=SPEND&&t.kind!=HOLD)t.months=1;
+            if(t.months<=1){t.rate=0;t.first=1;}
+            if(t.first<1||t.first>Math.max(1,t.months)||t.rate<0||t.rate>10000||t.peer>0)throw new IllegalArgumentException();
+            if(t.id>0&&t.peer<0){clearLink(db,t.id);t.peer=0;}
+            if(t.amount<=0||t.amount>MAX||t.name.trim().isEmpty())throw new IllegalArgumentException();
+            ContentValues v=new ContentValues();
+            if(!t.advances.isEmpty())Repayments.schedule(t,prefs.getInt("start",1));
+            if(t.kind!=SPEND)Billing.clear(t);
+            Billing.validate(t);
+            v.put("pay_day",t.payDay);v.put("close_day",t.closeDay);v.put("first_bill",t.firstBill);
+            v.put("discount_type",t.discountType);v.put("discount_value",t.discountValue);v.put("discount_cap",t.discountCap);
+            v.put("advances",Repayments.encode(t.advances));v.put("auto_category",t.autoCategory&&!t.confirmed?1:0);
+            v.put("stamp",t.at);v.put("amount",t.amount);v.put("kind",t.kind);
+            v.put("title",t.name);v.put("source",t.source);v.put("category",t.category);v.put("memo",t.memo);
+            v.put("pkg",t.pkg);v.put("signature",t.signature);v.put("confirmed",t.confirmed?1:0);v.put("months",t.months);v.put("first_part",t.first);v.put("annual_bp",t.rate);
+            if(t.id>0)db.update("tx",v,"id=?",new String[]{""+t.id});
+            else t.id=db.insertOrThrow("tx",null,v);
+            if(learn&&t.kind==SPEND&&!t.category.equals(UN)){
+                String key=LocalAI.clean(t.name),note=LocalAI.clean(t.memo);
+                if(key.length()>1&&!LocalAI.broad(key))remember("m/"+key,t.category);
+                if(note.length()>1)remember("n/"+note,t.category);
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
+    boolean accept(Entry t,boolean checkTwice){return accept(t,checkTwice,null);}
+    synchronized boolean accept(Entry t,boolean checkTwice,Semantic model){
+        if(t.kind==SPEND||t.kind==REFUND){
+            Map<String,String> saved=labels();
+            try{t.category=LocalAI.suggest(t.name,"",saved,model).cat;}
+            catch(RuntimeException|LinkageError|OutOfMemoryError ex){
+                ModelHost.failed(ex);t.category=LocalAI.suggest(t.name,"",saved).cat;
+            }
+        }
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            for(Entry x:query(t.at-120000,t.at+120001)){
+                if(x.amount!=t.amount)continue;
+                long dt=Math.abs(t.at-x.at);
+                if(!x.signature.isEmpty()&&x.signature.equals(t.signature)&&dt<=90000)return false;
+                if(x.kind==t.kind&&t.kind!=MOVE&&checkTwice&&dt<=60000){
+                    boolean same=LocalAI.clean(x.name).equals(LocalAI.clean(t.name));
+                    if(!x.pkg.equals(t.pkg)&&(same||t.kind==SPEND&&dt<=12000)||!x.pkg.isEmpty()&&same&&dt<=3500){
+                        t.memo="중복 가능성 · "+KIND[t.kind]+" · "+x.source+" "+x.name+"와 금액이 같아요.";
+                        t.kind=HOLD;break;
+                    }
+                }
+            }
+            if(t.kind==REFUND&&UN.equals(t.category)){
+                try(Cursor c=db.rawQuery("SELECT category FROM tx WHERE title=? AND amount=? AND kind=0 AND stamp<=? ORDER BY stamp DESC LIMIT 1",new String[]{t.name,""+t.amount,""+t.at})){
+                    if(c.moveToFirst())t.category=c.getString(0);
+                }
+            }
+            Billing.defaults(t,cards());save(t,false);db.setTransactionSuccessful();return true;
+        }finally{db.endTransaction();}
+    }
+    // Recheck inside the same transaction as the writes. Live notifications
+    // may have arrived while a statement was open on the review screen.
+    synchronized int importSelected(History.Plan plan,List<Entry> selected){
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            List<Entry> old=raw(plan.data.range);
+            History.Index all=new History.Index(old),added=new History.Index(Collections.emptyList());
+            for(Entry e:old)if(!plan.reviewedIds.contains(e.id))added.add(e);
+            int count=0;
+            for(Entry e:selected){
+                if(!plan.data.range.has(e.date())||all.already(e)||added.possible(e))continue;
+                save(new Entry(e),false);all.add(e);count++;
+            }
+            db.setTransactionSuccessful();return count;
+        }finally{db.endTransaction();}
+    }
+}
