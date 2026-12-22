@@ -206,4 +206,50 @@ public class BackupTest {
         assertFalse(a.backup.status,a.backup.warning);assertEquals(2,load(target.toByteArray()).counts[0]);
         assertEquals(0,pass.length());assertEquals(0,repeat.length());
     }
+
+    @Test public void migrationOpensSettingsFileAndKeepsOriginalApprovals()throws Exception{
+        tap(a,"이전 앱에서 옮기기");assertEquals("backup",a.page);
+        render(a,false,"migrateStart");render(a,true,"migrateWide");
+        String header="\ufeff날짜,시간,종류,금액(원),사용처,카테고리,결제수단,메모,할부개월,연이율(%),시작회차,중도상환기록,카드결제일,이용마감일,첫결제일,청구할인액,청구할인율,할인한도,예산반영\r\n";
+        String[] csv={
+            header+"2026-11-30,10:00,지출,18000,서점,교육,한빛카드,,1,0%,1,,14,31,2026-12-15,1000,,,0\r\n",
+            header+"2026-12-21,16:20,지출,5800,커피,카페,한빛카드,,1,0%,1,,14,31,,,,,0\r\n"};
+        tap(a,"이전 버전 CSV 옮기기");
+        Uri u=Uri.parse("content://example/nov.csv"),v=Uri.parse("content://example/dec.csv");
+        Shadows.shadowOf(a.getContentResolver()).registerInputStream(u,HistoryTest.input(csv[0]));
+        Shadows.shadowOf(a.getContentResolver()).registerInputStream(v,HistoryTest.input(csv[1]));
+        ClipData clip=ClipData.newRawUri("1",u);clip.addItem(new ClipData.Item(v));
+        Intent files=new Intent();files.setClipData(clip);
+        a.onActivityResult(HistoryPage.MIGRATE,Activity.RESULT_OK,files);
+        HistoryTest.waitForPage();tap(a,"2건 저장");HistoryTest.waitForPage();accept();
+        assertEquals("legacy",a.page);assertEquals(1,a.backup.legacy.chosen().size());
+        Uri text=Uri.parse("content://example/BudgetMate-Settings.txt");
+        String note="\ufeff여행 전용\n매월 7일 결제 · 21일 마감\n\n월 예산\n기본 1,500,000원 · 증액 120,000원\n\n월 시작일\n매월 17일\n\n홈 캐릭터 고양이\n\n위젯 캐릭터 자동차\n\n위젯 금액 응원 문구\n";
+        Shadows.shadowOf(a.getContentResolver()).registerInputStream(text,HistoryTest.input(note));
+        tap(a,"설정 TXT 열기");a.onActivityResult(LegacySettings.TEXT,Activity.RESULT_OK,new Intent().setData(text));
+        HistoryTest.waitForPage();assertEquals(0,a.db.cards().size());assertEquals(2,a.backup.legacy.chosen().size());
+        assertFalse(a.backup.legacy.useSettings);assertEquals(1,a.start);
+        CheckBox apply=(CheckBox)find(a.root,"표시된 설정도 적용");
+        assertFalse(apply.isChecked());apply.performClick();
+        assertTrue(apply.isChecked());assertTrue(a.backup.legacy.useSettings);render(a,true,"migrationSettings");
+        tap(a,"선택한 내용 확인");accept();reopen();
+        assertEquals(2,a.db.cards().size());assertEquals(14,a.db.cards().get("한빛카드").day);
+        assertEquals(21,a.db.cards().get("여행전용").close);
+        assertTrue(BudgetWidget.car(a));assertTrue(BudgetWidget.hidden(a));assertEquals(17,a.start);
+        assertEquals(1620000,a.db.allowance(a.current));assertEquals(2,a.db.read("1",null).size());
+        assertEquals(5800,new Summary(a.db.list(a.current)).spent);
+        Entry prior=a.db.read("title='서점'",null).get(0);
+        assertEquals(1000,prior.discountValue);assertEquals(LocalDate.of(2026,12,15),Billing.first(prior));
+    }
+    @Test public void settingsTextRejectsBinaryLargeAndTransactionFiles()throws Exception{
+        assertThrows(IOException.class,()->LegacySettings.readText(new ByteArrayInputStream(new byte[]{0,12,35})));
+        assertThrows(IOException.class,()->LegacySettings.readText(new ByteArrayInputStream(new byte[65537])));
+        assertThrows(IOException.class,()->LegacySettings.readText(HistoryTest.input("\ufeff날짜,시간,종류,금액(원),사용처\n")));
+        assertThrows(IOException.class,()->LegacySettings.readText(new ByteArrayInputStream(new byte[]{-1,-1,-1})));
+        a.backup.legacy.open();Uri u=Uri.parse("content://example/invalid.txt");
+        Shadows.shadowOf(a.getContentResolver()).registerInputStream(u,HistoryTest.input("잘못된 설정 파일"));
+        a.onActivityResult(LegacySettings.TEXT,Activity.RESULT_OK,new Intent().setData(u));
+        HistoryTest.waitForPage();assertTrue(a.backup.legacy.notice.contains("찾지 못했어요"));
+        assertTrue(a.db.cards().isEmpty());assertEquals(0,a.db.limit(a.period));
+    }
 }

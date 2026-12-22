@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>예산메이트+ 설정 보관</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#2b2723;font:15px/1.55 system-ui,"Malgun Gothic",sans-serif;letter-spacing:-.028em;background:white;word-break:keep-all}
+main{max-width:1040px;margin:auto;padding:20px clamp(14px,4vw,36px) 46px}header,section{padding:19px;border:1px solid #e2e1df;border-radius:21px;margin-bottom:14px}header{background:#fff7df;border-color:#f3e6bf}h1,h2,p{margin:0}h1{font-size:24px;margin:10px 0 5px;line-height:1.3}h2{font-size:18px;margin-bottom:7px}p{font-size:14px;color:#605d57}section p+p{margin-top:7px}
+small{font-weight:700;font-size:12px;letter-spacing:0}button,.pick,textarea,input,select{font:inherit;border-radius:12px;min-width:0;max-width:100%;border:1px solid #dedbd5;color:inherit;background:#fff;padding:11px 12px}
+button,.pick{display:block;text-align:center;border:0;background:#fff0c6;color:#5b4215;font-weight:700;cursor:pointer;min-height:46px;margin:11px 0 0;width:100%}
+button:focus-visible,.pick:focus-within,input:focus,select:focus,textarea:focus{outline:2px solid #9d6c11;outline-offset:2px}
+.pick{position:relative;overflow:hidden}.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+textarea{display:block;width:100%;resize:vertical;margin:10px 0 0;background:#fafafa;font-size:14px;line-height:1.55}input,select{display:block;width:100%;font-size:15px;margin-top:4px}
+label{font-size:13px;font-weight:600;color:#48433b}button.strong{background:#2e2a25;color:white}button.soft{background:#f6f5f2;color:#4c4a45}
+.field,.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.field{margin-top:12px}
+.list>.tile{padding:13px 0;border-bottom:1px solid #ebe8e4}.list>.tile:first-child{padding-top:8px}.top{display:flex;align-items:center;gap:8px}.top input{margin:0;flex:1;min-width:0}
+.top button{margin:0;width:52px;padding:7px;min-height:42px;background:#f4f3f1;color:#815645;font-weight:500;font-size:13px}
+.tile .pair{margin-top:8px}.hint,#fileInfo,#textInfo,#saved{display:block;font-size:13px;color:#80602b;margin-top:8px;overflow-wrap:anywhere}.error{color:#a72f21!important}
+#count{background:#fff0c6;border-radius:15px;padding:3px 9px;font-weight:700;font-size:13px;white-space:nowrap}.title{display:flex;gap:9px;align-items:center;margin-bottom:6px}.title h2{margin:0}
+#out{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:12px;padding:14px;background:#f5f5f3;margin:12px 0;font-size:14px}#out:empty{display:none}
+footer{text-align:center;font-size:12px;color:#77716c;padding:6px}summary{cursor:pointer;font-size:14px;font-weight:700;margin:14px 0 8px}.crumb{display:flex;justify-content:space-between;align-items:center}b{font-weight:700}hr{border:0;border-top:1px solid #eee;margin:16px 0}
+@media(min-width:760px){.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}main{padding-top:32px}header{padding:25px}}
+@media(max-width:380px){section,header{padding:15px}input,select{padding:10px 8px;font-size:14px}.field,.pair{gap:7px}}
+</style></head>
+<body><main><header>
+<div class="crumb"><small>예산메이트+ &nbsp; / &nbsp; SMSM</small><small>기기 안에서 처리</small></div>
+<h1>카드와 설정 보관하기</h1>
+<p>기존 앱을 그대로 두고, 등록한 카드와 예산 설정을 텍스트로 정리하세요. 입력한 내용은 서버로 보내지 않으며 창을 닫으면 사라집니다.</p>
+</header><noscript>내려받은 HTML 파일을 JavaScript가 지원되는 앱에서 열어 주세요.</noscript>
+<div class="grid"><div>
+<section><h2>기존 앱에서 가져오기</h2>
+<p><b>설정 → CSV 내보내기</b>로 저장한 파일을 고르면 거래에 적힌 카드 이름, 결제일과 마감일을 모읍니다. 여러 달을 함께 선택할 수 있어요.</p>
+<label class="pick">예산메이트 CSV 선택<input id="files" type="file" accept=".csv,text/csv" multiple aria-label="CSV 파일 여러 개 선택"></label><span id="fileInfo" role="status"></span>
+<hr>
+<p>사용하지 않은 카드까지 포함하려면 <b>설정 → 카드별 결제일 → 등록한 카드</b>와 <b>설정</b> 화면을 캡처하고, 이미지에서 추출한 글자를 아래에 붙여넣으세요. 직접 입력해도 됩니다.</p>
+<textarea id="paste" aria-label="카드 목록과 설정 글자" rows="5" maxlength="30000" placeholder="여행 카드&#10;매월 14일 결제 · 말일 마감&#10;월 예산&#10;기본 1,500,000원&#10;월 시작일 매월 25일"></textarea>
+<button id="parse">붙여넣은 글자 반영</button><span id="textInfo" role="status"></span>
+<details><summary>어떤 항목을 보관할 수 있나요?</summary>
+<p>이 도구는 기존 앱의 저장소에 접근하지 않습니다. 카드 이름과 일정, 현재 화면에 표시되는 예산과 아래에서 선택하는 설정을 정리합니다. 앱 권한, 학습한 분류 규칙, 이체 연결은 옮길 수 없습니다.</p>
+<p>기존 거래는 원본 CSV도 따로 보관하세요. 화면에서 카드명이 잘렸거나 날짜가 잘못 인식됐다면 아래에서 수정하세요.</p></details>
+</section>
+<section><h2>예산과 화면 설정</h2><p>빈칸은 저장하지 않습니다. 기존 앱에서 확인한 값만 입력하세요.</p>
+<div class="field">
+<label>월 예산 (원)<input id="base" type="text" maxlength="16" inputmode="numeric" placeholder="미입력"></label>
+<label>월 시작일<select id="day"></select></label>
+<label>이번 달 증액 (원)<input id="extra" type="text" maxlength="16" inputmode="numeric" placeholder="미입력"></label>
+<label>홈 캐릭터<select id="home"></select></label>
+<label>위젯 캐릭터<select id="widget"></select></label>
+<label>위젯 금액<select id="mask"></select></label>
+<label>중복 알림 검토<select id="dup"></select></label>
+<label>위젯 움직임<select id="wm"></select></label>
+<label>고양이 움직임<select id="cat"></select></label>
+<label>자동차 움직임<select id="car"></select></label>
+</div>
+</section></div>
+<div><section>
+<div class="title"><h2>카드별 일정</h2><span id="count">0개</span></div>
+<p>한 카드에서 서로 다른 일정이 발견되면 확인 후 하나를 고르세요. <b>카드 번호와 비밀번호는 입력하지 마세요.</b></p>
+<div class="list" id="rows"></div><button class="soft" id="add">＋ 카드 직접 추가</button>
+</section>
+<section><h2>설정 보관본</h2>
+<p>텍스트 파일에는 아래 내용만 평문으로 저장됩니다. 월 예산과 증액도 표시한 경우 함께 저장됩니다. 거래 CSV는 별도로 보관하세요.</p>
+<div id="out" aria-live="polite"></div><span id="saved" role="status"></span>
+<button class="strong" id="download">설정 텍스트 저장</button><button id="copy">내용 복사</button>
+<p style="margin-top:12px">기존 앱에서는 파일을 보며 설정을 확인할 수 있어요. ‘카드 및 설정 복구’ 메뉴가 있는 버전에서는 파일 내용을 복사해 붙여넣으세요.</p>
+</section></div></div>
+<footer>예산메이트+ · 0.6.4 / 0.7.0 설정 보관 도구 · SMSM</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), make=t=>document.createElement(t), days=Array.from({length:31},(_,i)=>String(i+1));
+function options(el,values,last=false){
+ el.replaceChildren(new Option('미지정',''));for(const v of values)el.add(new Option(last&&v==='31'?'말일':days.includes(v)?v+'일':v,v));
+}
+options($('day'),days);for(const k of ['home','widget'])options($(k),['고양이','자동차']);
+options($('mask'),['응원 문구','금액 표시']);for(const k of ['dup','wm','cat','car'])options($(k),['켬','끔']);
+function msg(id,s,err=false){$(id).textContent=s;$(id).className=err?'error':''}
+function norm(n){
+ const k=n.toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
+ for(const group of [['kb국민카드','국민카드','kbpay','kb페이'],['신한카드','신한쏠페이','신한sol페이','신한플레이'],['bc카드','비씨카드','페이북'],['nh농협카드','농협카드'],['롯데카드','디지로카']])if(group.includes(k))return group[0];
+ return k;
+}
+function invalid(n){return !norm(n)||n.length>44||/…|\.{3}|등록한 카드|(?:\d[\s-]*){12,}/.test(n)||/^(직접 입력|카드 내역|카드|현금|거래 파일|출금|입금|수정|삭제|선택)$/.test(n)}
+const records=[];
+function collect(name,pay,close,source){
+ name=name.trim().replace(/^'(?=[=+@-])/,'');pay=String(+pay);close=String(+close);
+ if(invalid(name)||!days.includes(pay)||!days.includes(close))return false;
+ const code=pay+'/'+close;let obj=records.find(x=>norm(x.name)===norm(name));
+ if(!obj){obj={name,pay,close,seen:new Map()};records.push(obj)}
+ if(!obj.seen.has(code)){
+  obj.seen.set(code,source);
+  if(obj.seen.size>1){obj.pay='';obj.close=''}
+ }
+ return true;
+}
+function draw(){
+ $('rows').replaceChildren();$('count').textContent=records.length+'개';
+ for(const r of records){
+  const tile=make('div'),top=make('div'),nm=make('input'),rm=make('button'),pair=make('div');
+  tile.className='tile';top.className='top';pair.className='pair';
+  nm.maxLength=44;nm.placeholder='카드사 또는 별칭';nm.setAttribute('aria-label','카드 이름');nm.value=r.name;
+  nm.oninput=()=>{r.name=nm.value;preview()};rm.textContent='제외';rm.onclick=()=>{records.splice(records.indexOf(r),1);draw()};
+  top.append(nm,rm);tile.append(top);$('rows').append(tile);
+  const values=[];
+  for(const [key,title] of [['pay','결제일'],['close','이용 마감일']]){
+   const label=make('label'),select=make('select');label.textContent=title;options(select,days,key==='close');
+   select.value=r[key];select.onchange=()=>{r[key]=select.value;preview()};values.push(select);label.append(select);pair.append(label);
+  }
+  if(r.seen.size>1){
+   const hint=make('span');hint.className='hint';hint.textContent='일정이 다릅니다. 하나를 고르거나 직접 입력하세요.';tile.append(hint);
+   const select=make('select');select.setAttribute('aria-label','일정 선택');select.add(new Option('일정 선택',''));
+   for(const [code,source] of r.seen){const [a,b]=code.split('/');select.add(new Option(a+'일 결제 · '+(b==='31'?'말일':b+'일')+' 마감 ('+source+')',code))}
+   select.onchange=()=>{const [a='',b='']=select.value.split('/');values[0].value=r.pay=a;values[1].value=r.close=b;preview()};tile.append(select);
+  }
+  tile.append(pair);
+ }
+ preview();
+}
+function readCSV(text){
+ const rows=[];let row=[],field='',quoted=false;
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(quoted&&c==='"'&&text[i+1]==='"'){field+='"';i++}
+  else if(c==='"')quoted=!quoted;
+  else if(!quoted&&c===','){row.push(field);field=''}
+  else if(!quoted&&(c==='\r'||c==='\n')){
+   if(c==='\r'&&text[i+1]==='\n')i++;
+   row.push(field);if(row.length>1)rows.push(row);row=[];field='';
+  }else field+=c;
+  if(rows.length>30000||field.length>65000||row.length>100)throw Error('파일 크기');
+ }
+ if(quoted)throw Error('형식');if(field||row.length)rows.push([...row,field]);
+ const h=rows.shift()?.map(s=>s.trim())||[],idx=['종류','결제수단','카드결제일','이용마감일','사용처','날짜'].map(v=>h.indexOf(v));
+ if(idx.includes(-1))throw Error('열 이름');
+ let used=0,missing=0;
+ for(const r of rows){
+  if(r.length!==h.length){missing++;continue}
+  const [kind,name,pay,close]=idx.map(i=>r[i].trim());if(kind!=='지출')continue;
+  if(collect(name,pay.replace(/일$/,''),close.replace(/일$/,''),'CSV'))used++;else missing++;
+ }
+ return [used,missing];
+}
+$('files').onchange=async e=>{
+ let ok=0,pay=0,skip=0,bad=0;const files=[...e.target.files];if(!files.length)return;
+ if(files.length>60){msg('fileInfo','한 번에 60개 이하로 선택하세요.',true);return}
+ for(const file of files){
+  try{if(file.size>8*1024*1024)throw Error();const [a,b]=readCSV(await file.text());pay+=a;skip+=b;ok++}catch{bad++}
+ }
+ e.target.value='';draw();msg('fileInfo',ok+'개 파일 · 일정 확인 '+pay+'건 · 일정 누락 등 '+skip+'건 제외'+(bad?' · 읽지 못한 파일 '+bad+'개 (예산메이트 CSV 8MB 이하)':''),!!bad);
+};
+function parseScreen(s){
+ let prev='',added=0,found=0;
+ for(let line of s.replace(/\u00a0/g,' ').split(/[\r\n]+/)){
+  line=line.trim();if(!line||/^(수정|삭제|선택)(\s+(수정|삭제|선택))*$/.test(line))continue;
+  const m=line.match(/^(.*?)매\s*월\s*(\d{1,2})\s*일\s*결\s*제\s*[·•⋅.\s-]*(말\s*일|\d{1,2}\s*일)\s*마\s*감/);
+  if(!m){prev=line;continue}
+  const label=(m[1].trim()||prev).replace(/^(?:(?:수정|삭제|선택)\s+)+|(?:\s+(?:수정|삭제|선택))+$/g,'').trim();prev='';
+  if(collect(label,m[2],m[3].startsWith('말')?'31':parseInt(m[3]),'화면'))added++;
+ }
+ function assign(id,v){if(v&&v!==$(id).value&&($(id).tagName!=='SELECT'||[...$(id).options].some(o=>o.value===v))){$(id).value=v;if($(id).value)found++}}
+ let budget=s.match(/월\s*예산\s*기본\s*([\d,]+)\s*원/),extra=s.match(/(?:이번 달 )?증액\s*([\d,]+)\s*원/),day=s.match(/월\s*시작일\s*매월\s*(\d{1,2})\s*일/);
+ if(budget)assign('base',budget[1]);if(extra)assign('extra',extra[1]);if(day&&days.includes(day[1]))assign('day',day[1]);
+ const w=s.match(/예산\s*위젯\s*(고양이|자동차)\s*[·•.⋅]?\s*(응원\s*문구|금액\s*표시)/);
+ if(w){assign('widget',w[1]);assign('mask',w[2].includes('응원')?'응원 문구':'금액 표시')}
+ const home=s.match(/홈 캐릭터\s*(고양이|자동차)/);
+ if(home)assign('home',home[1]);else if(!/움직임\s+(켬|끔)/.test(s)&&s.includes('고양이 움직임')!==s.includes('자동차 움직임'))assign('home',s.includes('고양이 움직임')?'고양이':'자동차');
+ if(s.includes('중복 의심 거래를 합계에서 제외'))assign('dup','켬');else if(s.includes('다른 앱의 중복 검토 꺼짐'))assign('dup','끔');
+ for(const [id,label] of [['cat','고양이 움직임'],['car','자동차 움직임'],['wm','위젯 움직임'],['dup','중복 알림 검토'],['mask','위젯 금액'],['widget','위젯 캐릭터']]){
+  const o=s.match(new RegExp(label+'\\s*(켬|끔|고양이|자동차|금액 표시|응원 문구)'));if(o)assign(id,o[1]);
+ }
+ draw();msg('textInfo','카드 일정 '+added+'건 · 설정 변경 '+found+'건. 원본과 비교해 주세요.',!added&&!found);
+}
+$('parse').onclick=()=>parseScreen($('paste').value);
+$('add').onclick=()=>{records.push({name:'',pay:'',close:'',seen:new Map()});draw();$('rows').lastChild.querySelector('input').focus()};
+function details(){
+ const lines=[],names=new Set();
+ for(let i=0;i<records.length;i++){
+  const r=records[i],name=r.name.trim();
+  if(invalid(name)||/[\r\n]/.test(name))throw Error((i+1)+'번째 카드의 이름을 확인하세요. 카드 번호를 입력하지 마세요.');
+  if(!days.includes(r.pay)||!days.includes(r.close))throw Error(name+'의 결제일과 마감일을 지정하세요.');
+  if(names.has(norm(name)))throw Error('같은 카드로 인식되는 이름이 있습니다. 중복을 제외하거나 별칭을 바꾸세요.');
+  names.add(norm(name));lines.push(name+'\n매월 '+r.pay+'일 결제 · '+(r.close==='31'?'말일':r.close+'일')+' 마감');
+ }
+ function money(id){
+  let raw=$(id).value.trim();if(!raw)return '';
+  if(!/^(\d+|\d{1,3}(,\d{3})+)$/.test(raw)||+raw.replace(/,/g,'')>999999999999)throw Error('금액은 12자리 이내의 숫자로 입력하세요.');
+  const n=Number(raw.replace(/,/g,''));return n>0?n.toLocaleString('en-US')+'원':'';
+ }
+ const budget=money('base'),extra=money('extra');
+ if(budget)lines.push('월 예산\n기본 '+budget+(extra?' · 증액 '+extra:''));
+ else if(extra)lines.push('이번 달 증액 '+extra);
+ if($('day').value)lines.push('월 시작일\n매월 '+$('day').value+'일');
+ for(const [id,label] of [['home','홈 캐릭터'],['widget','위젯 캐릭터'],['mask','위젯 금액'],['dup','중복 알림 검토'],['wm','위젯 움직임'],['cat','고양이 움직임'],['car','자동차 움직임']]){
+  if($(id).value)lines.push(label+' '+$(id).value);
+ }
+ return lines.join('\n\n');
+}
+function preview(){
+ msg('saved','');try{$('out').textContent=details()}catch(err){$('out').textContent='';msg('saved',err.message,true)}
+}
+for(const key of ['day','base','extra','home','widget','mask','dup','wm','cat','car'])$(key).oninput=preview;
+function getText(){
+ preview();
+ if($('out').textContent.length>16000){msg('saved','설정 글자가 너무 많습니다. 카드 목록을 나눠 보관하세요.',true);return ''}if(!$('out').textContent&&!$('saved').textContent)msg('saved','보관할 카드나 설정을 먼저 입력하세요.',true);
+ return $('out').textContent;
+}
+$('download').onclick=()=>{
+ let s=getText();if(!s)return;
+ const url=URL.createObjectURL(new Blob(['\ufeff',s,'\n'],{type:'text/plain;charset=utf-8'})),link=make('a');
+ link.href=url;link.download='BudgetMate-Settings.txt';document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),20000);
+ msg('saved','다운로드 폴더를 확인하세요. 저장되지 않으면 아래 복사 버튼을 이용하세요.');
+};
+$('copy').onclick=async()=>{
+ const s=getText();if(!s)return;
+ try{await navigator.clipboard.writeText(s);msg('saved','복사했습니다. 기기의 메모 앱 등에 따로 보관하세요.')}
+ catch{const sel=window.getSelection();sel.removeAllRanges();sel.selectAllChildren($('out'));msg('saved','선택된 보관본을 길게 눌러 복사하세요.')}
+};
+draw();
+</script></body></html>

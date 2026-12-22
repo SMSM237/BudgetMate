@@ -109,7 +109,7 @@ final class HistoryPage {
         Span span=range();long now=System.currentTimeMillis();
         load(()->MoneyListener.inspect(a,span,snapshot,selected,now));
     }
-    private boolean emptyBook(){
+    boolean emptyBook(){
         try(android.database.Cursor c=a.db.getReadableDatabase().rawQuery("SELECT 1 FROM tx LIMIT 1",null)){return !c.moveToFirst();}
     }
     void migrate(){

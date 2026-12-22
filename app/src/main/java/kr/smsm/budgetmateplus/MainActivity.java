@@ -67,7 +67,8 @@ public class MainActivity extends BaseScreen {
             mode=state.getInt("mode",2);search=state.getString("search","");
             if(state.containsKey("month"))selectedMonth=YearMonth.parse(state.getString("month"));
             String p=state.getString("page","home");
-            if(Arrays.asList("home","list","stats","search","settings","notices","history","backup").contains(p))page=p;
+            if(Arrays.asList("home","list","stats","search","settings","notices","history","backup","legacy").contains(p))page=p;
+            if("legacy".equals(page))backup.legacy.scan("");
         }
         show();
     }
@@ -140,7 +141,7 @@ public class MainActivity extends BaseScreen {
     @Override void back(){
         hide();if(page.equals("history")&&history.back())return;
         if(page.equals("backup")&&backup.back())return;
-        if(page.equals("legacy"))backup.legacy.pasted="";
+        if(page.equals("legacy")){backup.legacy.requestId++;backup.legacy.reading=false;backup.legacy.pasted="";}
         if(!stack.isEmpty()){page=stack.pop();show();}
         else if(!page.equals("home"))tab(0);
         else finish();
@@ -187,6 +188,10 @@ public class MainActivity extends BaseScreen {
         if(wide)categories(first,s,period,true);
         if(start!=1&&(widthDp()<380||period.from.getYear()!=today.getYear())){
             TextView t=full(second,center(period.title(),13,SUB,true));press(t,this::chooseMonth);space(second,10);
+        }
+        if(s.items.isEmpty()&&period.has(today)&&history.emptyBook()){
+            LinearLayout migration=card(second,12);
+            setting(migration,ic_shield,"이전 앱에서 옮기기","월별 CSV · 카드와 설정 · 백업 파일",()->go("backup"));
         }
         int pairs=db.candidates(period).size();
         if(pairs>0){
@@ -1053,7 +1058,7 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_list,"CSV 내보내기","선택 기간 거래만 · 설정 제외",this::export);
         line(settings);space(settings,14);
         message(settings,"앱을 지우면 기기 안의 장부도 삭제돼요. 앱을 바꾸기 전에는 ‘백업 및 복원’에서 카드와 설정까지 저장하세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.7.1-dev   ·   SMSM",12,MUTE,true));
+        space(settings,9);full(settings,text("예산메이트+ 0.8.0   ·   SMSM",12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;
@@ -1172,6 +1177,7 @@ public class MainActivity extends BaseScreen {
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
+        if(req==LegacySettings.TEXT){backup.legacy.result(code,data);return;}
         if(req==BackupPage.OPEN||req==BackupPage.SAVE){backup.result(req,code,data);return;}
         if(req==HistoryPage.MIGRATE){
             if(page.equals("history")&&code==RESULT_OK&&data!=null)history.restore(data);

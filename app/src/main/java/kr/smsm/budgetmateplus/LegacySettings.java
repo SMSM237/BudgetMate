@@ -5,6 +5,10 @@ import android.content.*;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.text.*;
+import android.net.Uri;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import android.widget.*;
 import java.time.*;
 import java.util.*;
@@ -15,6 +19,9 @@ import static kr.smsm.budgetmateplus.Ledger.*;
 /** Read only schedules saved on approvals and text the owner explicitly pastes.
  * A first bill, a payment amount or a card brand alone says nothing about cutoffs. */
 final class LegacySettings {
+    static final int TEXT=213;
+    int requestId;
+    boolean reading;
     static final class Choice {
         final Billing.Card card;
         int count;
@@ -98,14 +105,60 @@ final class LegacySettings {
         if(!text.trim().isEmpty()){
             int found=0;
             for(Group group:groups.values())for(Choice choice:group.choices.values())if(choice.screen)found++;
-            notice="붙여넣은 글에서 카드 일정 "+found+"개 확인"+(ignored>0?" · 이름이나 날짜 확인 필요 "+ignored+"개":"");
+            notice="입력한 내용에서 카드 일정 "+found+"개 확인"+(ignored>0?" · 이름이나 날짜 확인 필요 "+ignored+"개":"");
         }
     }
     void option(String text,String label,String key,String yes,String no){
         Matcher m=Pattern.compile("(?m)^\\s*"+label+"[ \\t]+("+yes+"|"+no+")\\s*$").matcher(text);
         if(m.find())flags.put(key,m.group(1).equals(yes));
     }
-    void open(){scan("");a.go("legacy");}
+    void open(){requestId++;reading=false;scan("");a.go("legacy");}
+    void chooseText(){
+        if(reading)return;
+        try{
+            a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/plain","application/octet-stream"}),TEXT);
+        }catch(ActivityNotFoundException ex){a.toast("파일 선택 앱을 찾지 못했어요.");}
+    }
+    static String readText(InputStream in)throws IOException{
+        if(in==null)throw new IOException();
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        byte[] b=new byte[4096];
+        for(int n;(n=in.read(b))!=-1;){
+            if(bytes.size()+n>65536)throw new IOException();
+            bytes.write(b,0,n);
+        }
+        String text=StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes.toByteArray()))
+                .toString().replace("\ufeff","");
+        if(text.indexOf('\0')>=0)throw new IOException();
+        text=text.trim();
+        if(text.isEmpty()||text.length()>16000||text.startsWith("날짜,시간,종류,"))throw new IOException();
+        return text;
+    }
+    void result(int code,Intent data){
+        if(code!=Activity.RESULT_OK||!a.page.equals("legacy")||reading)return;
+        Uri u=data==null?null:data.getData();
+        if(u==null||!"content".equals(u.getScheme())){a.toast("설정 파일을 다시 선택하세요.");return;}
+        reading=true;int ticket=++requestId;a.show();
+        HistoryPage.worker.execute(()->{
+            String content=null;
+            try(InputStream in=a.getContentResolver().openInputStream(u)){content=readText(in);}
+            catch(IOException|RuntimeException ignored){}
+            String value=content;
+            a.runOnUiThread(()->{
+                if(ticket!=requestId||!a.page.equals("legacy")||a.isDestroyed()||a.isFinishing())return;
+                reading=false;
+                if(value==null)notice="설정 보관 도구에서 저장한 UTF-8 TXT 파일을 선택하세요.";
+                else{
+                    scan(value);
+                    boolean any=!settingsText().isEmpty();
+                    for(Group g:groups.values())for(Choice item:g.choices.values())if(item.screen)any=true;
+                    if(!any)notice="파일에서 카드나 설정을 찾지 못했어요. 내용을 확인하세요.";
+                }
+                a.show();
+            });
+        });
+    }
     void paste(){
         LinearLayout box=a.col();a.pad(box,20,8);
         a.message(box,"이전 앱의 설정 화면이나 ‘카드별 결제일 → 등록한 카드’ 영역에서 추출한 글자를 붙여넣으세요. 한 줄에 한 장씩 직접 적어도 돼요. 카드 번호와 비밀번호는 넣지 마세요.");
@@ -143,15 +196,17 @@ final class LegacySettings {
     }
     void draw(){
         a.layout("카드 및 설정 복구",true,-1);
+        if(reading){a.message(a.card(a.first),"설정 파일을 읽고 있어요.");return;}
         LinearLayout intro=a.card(a.first);a.heading(intro,"이전 앱의 설정 가져오기",null);a.space(intro,8);
         a.message(intro,"결제일과 마감일이 있는 거래에서 카드 일정을 찾습니다. 거래가 없는 카드는 기존 앱의 ‘등록한 카드’ 목록에서 이름과 일정이 보이는 글자를 복사해 주세요.");
-        a.space(intro,12);a.full(intro,a.button("기존 설정 붙여넣기",true,this::paste));
+        a.space(intro,12);a.full(intro,a.button("설정 TXT 열기",true,this::chooseText));
+        a.space(intro,8);a.full(intro,a.button("기존 설정 붙여넣기",true,this::paste));
         a.space(intro,8);a.message(intro,"예시  한빛카드 매월 14일 결제 · 말일 마감");
         if(!notice.isEmpty()){a.space(intro,9);a.full(intro,a.text(notice,13,INK,true));}
         if(!settingsText().isEmpty()){
-            LinearLayout prefs=a.card(a.first);a.heading(prefs,"화면에서 찾은 설정",null);a.space(prefs,8);
+            LinearLayout prefs=a.card(a.first);a.heading(prefs,"가져올 설정",null);a.space(prefs,8);
             a.message(prefs,settingsText());a.space(prefs,7);
-            CheckBox cb=a.full(prefs,new CheckBox(a));cb.setTextColor(INK);cb.setText("표시된 설정도 적용");cb.setChecked(useSettings);
+            CheckBox cb=a.full(prefs,new CheckBox(a));cb.setTextColor(INK);cb.setText("표시된 설정도 적용");cb.setChecked(useSettings);cb.jumpDrawablesToCurrentState();
             cb.setOnCheckedChangeListener((v,b)->useSettings=b);
             a.message(prefs,"예산과 증액은 오늘이 속한 기간에 적용돼요. 화면의 금액과 날짜가 맞는지 확인하세요.");
         }
@@ -167,7 +222,7 @@ final class LegacySettings {
             for(Map.Entry<Integer,Choice> variant:g.choices.entrySet()){
                 int id=variant.getKey();Choice option=variant.getValue();
                 CheckBox cb=a.full(cards,new CheckBox(a));checks.put(id,cb);
-                cb.setText(option.card.name+"  ·  "+(option.screen?"붙여넣기":"거래 "+option.count+"건")+"\n"+option.card.subtitle());
+                cb.setText(option.card.name+"  ·  "+(option.screen?"설정 목록":"거래 "+option.count+"건")+"\n"+option.card.subtitle());
                 cb.setMinHeight(a.dp(62));cb.setTextSize(14);cb.setTextColor(INK);cb.setChecked(g.selected==id);cb.jumpDrawablesToCurrentState();
                 cb.setOnCheckedChangeListener((v,on)->{
                     if(on){g.selected=id;for(CheckBox other:checks.values())if(other!=cb)other.setChecked(false);}
@@ -186,7 +241,7 @@ final class LegacySettings {
         StringJoiner info=new StringJoiner("\n");
         for(Billing.Card c:chosen)info.add(c.name+" · "+c.subtitle());
         if(useSettings)info.add(settingsText()+"\n표시된 설정은 지금 설정을 대체합니다.");
-        new AlertDialog.Builder(a).setTitle("카드 "+chosen.size()+"개"+(useSettings?"와 설정을":"를")+" 적용할까요?")
+        new AlertDialog.Builder(a).setTitle(chosen.isEmpty()?"설정을 적용할까요?":"카드 "+chosen.size()+"개"+(useSettings?"와 설정을":"를")+" 적용할까요?")
             .setMessage(info.toString()).setNegativeButton("취소",null)
             .setPositiveButton("적용",(d,i)->{
                 try{

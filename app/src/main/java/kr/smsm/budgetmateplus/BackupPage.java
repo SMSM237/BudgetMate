@@ -40,6 +40,8 @@ final class BackupPage {
             LinearLayout note=a.card(a.first,14);
             a.full(note,a.text(status,14,warning?RED:GREEN,true));
         }
+        boolean empty=a.history.emptyBook();
+        if(empty&&!a.wide)migration(a.first);
         LinearLayout card=a.card(a.first);
         a.heading(card,"전체 장부 백업",null);a.space(card,8);
         android.database.sqlite.SQLiteDatabase db=a.db.getReadableDatabase();
@@ -50,13 +52,16 @@ final class BackupPage {
         a.message(card,"할부·할인·중도상환, 이체 연결, 월 예산과 증액, 월 시작일, 알림 앱 선택, 테마와 위젯 설정까지 한 파일에 담아요.");
         a.space(card,14);a.full(card,a.button("암호를 걸어 백업하기",false,()->pick(SAVE)));
         a.space(card,9);a.full(card,a.button("백업 파일 열기",true,()->pick(OPEN)));
-        a.space(card,10);a.message(card,"백업 암호를 잊으면 복원할 수 없어요. 파일과 암호는 따로 보관하세요.");
-        LinearLayout old=a.card(a.second);
+        a.space(card,10);a.message(card,"0.8.0부터 만든 .bmb 파일을 열 수 있어요. 암호를 잊으면 복원할 수 없으니 따로 보관하세요.");
+        if(!empty||a.wide)migration(a.second);
+    }
+    void migration(LinearLayout parent){
+        LinearLayout old=a.card(parent);
         a.heading(old,"기존 앱에서 옮기기",null);a.space(old,9);
-        a.message(old,"0.7.0 이하에서 옮기시나요? 월별 CSV로 거래를 가져온 뒤 카드 일정을 확인하세요. 이미 가져온 거래도 사용할 수 있어요.");
+        a.message(old,"0.7.0 이하는 설정에서 월별 CSV를 내보내고, 설정 화면과 등록한 카드 목록도 보관하세요. 거래를 먼저 옮긴 다음 카드를 확인하세요.");
         a.space(old,8);
         a.setting(old,ic_list,"이전 버전 CSV 옮기기","여러 달의 거래를 한 번에 선택",()->{a.go("history");a.history.migrate();});
-        a.line(old);a.setting(old,ic_credit,"카드 및 설정 복구","거래에서 찾기 · 화면 글자 붙여넣기",legacy::open);
+        a.line(old);a.setting(old,ic_credit,"카드 및 설정 복구","거래에서 찾기 · 설정 TXT · 붙여넣기",legacy::open);
         a.space(old,8);a.message(old,"기존 앱은 복구 결과를 확인할 때까지 지우지 마세요. 알림·문자 권한과 홈 화면 위젯 배치는 기기에서 다시 지정해야 해요.");
     }
     void pick(int request){
