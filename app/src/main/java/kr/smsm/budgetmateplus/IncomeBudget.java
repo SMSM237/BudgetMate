@@ -50,7 +50,7 @@ final class IncomeBudget {
         Span cycle=cycle(e.date(),a.start);
         List<Entry> other=a.db.raw(cycle);
         other.removeIf(t->t.id==e.id);
-        long without=new Summary(other,a.today).budget(a.db.limit(cycle));
+        long without=new Summary(other,a.today).budget(a.db.allowance(cycle));
         LinearLayout box=a.full(p,a.col());a.pad(box,12,7);
         LinearLayout row=a.full(box,a.row());
         a.flex(row,a.one("이 기간 예산에 더하기",14.5f,INK,true));
@@ -69,11 +69,12 @@ final class IncomeBudget {
     }
 
     static void summary(MainActivity a,LinearLayout p,Span span,Summary s){
-        long base=a.db.limit(span);
+        long base=a.db.limit(span),increase=a.db.increase(span);
         a.space(p,10);a.line(p);a.space(p,6);
         a.meta(p,"기본 월 예산",won(base),INK);
+        if(increase>0)a.meta(p,"일회성 증액","+"+won(increase),GREEN);
         a.meta(p,"예산에 더한 수입 "+s.extraCount+"건","+"+won(s.extra),GREEN);
-        a.meta(p,"총 예산",won(s.budget(base)),INK);
+        a.meta(p,"총 예산",won(s.budget(base+increase)),INK);
         if(s.upcoming>0)a.meta(p,"입금일에 반영 예정","+"+won(s.upcoming),SUB);
         a.space(p,4);
         a.message(p,"스위치를 켠 수입만 이 기간의 예산에 더해요. 거래를 누르면 월급이나 저축으로 바꿀 수 있어요.");

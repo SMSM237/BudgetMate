@@ -65,7 +65,7 @@ final class HistoryPage {
         LinearLayout c=a.card(a.first);
         if(emptyBook()){
             LinearLayout migrate=a.card(a.first);
-            source(migrate,ic_list,"기존 예산메이트에서 옮기기","이전 앱에서 내보낸 월별 CSV를 여러 개 선택할 수 있어요. 거래만 복사하며 기존 앱은 그대로 남아요.");
+            source(migrate,ic_list,"기존 예산메이트에서 옮기기","기존 앱을 지우지 마세요. 기존 앱에서 월별로 설정 → CSV 내보내기를 누른 뒤 여기서 파일을 함께 선택하세요. 거래만 복사하고 예산과 설정은 따로 지정해요.");
             a.full(migrate,a.button("이전 버전 CSV 옮기기",true,this::migrate));
         }
         if(!span.to.isAfter(span.from)){

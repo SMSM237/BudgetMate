@@ -27,6 +27,6 @@ if [ -z "${BM_KEYSTORE:-}" ]; then
        keytool -genkeypair -keystore "$BM_KEYSTORE" -alias budgetmate -keyalg RSA -keysize 3072 -validity 10000 -storepass:env BM_PASSWORD -dname 'CN=SMSM, O=SMSM, C=KR'
     fi
 fi
-"$T/apksigner" sign --ks "$BM_KEYSTORE" --ks-pass env:BM_PASSWORD --out build/BudgetMate-0.6.4.apk build/aligned.apk
-"$T/apksigner" verify --verbose build/BudgetMate-0.6.4.apk
-"$T/zipalign" -c -P 16 4 build/BudgetMate-0.6.4.apk
+"$T/apksigner" sign --ks "$BM_KEYSTORE" --ks-pass env:BM_PASSWORD --out build/BudgetMate-0.7.0.apk build/aligned.apk
+"$T/apksigner" verify --verbose build/BudgetMate-0.7.0.apk
+"$T/zipalign" -c -P 16 4 build/BudgetMate-0.7.0.apk

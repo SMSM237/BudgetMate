@@ -131,10 +131,10 @@ final class Ledger {
                 if(e.pending())pending++;
             }
         }
-        // Only the base is carried to the next period. Compute the rest from the
-        // selected transactions every time, so edits and deletions are reversible.
-        long budget(long base){return base+extra;}
-        long remaining(long base){return budget(base)-usage();}
+        // The allowance includes the period's one-time increase. Income is
+        // derived separately so turning its switch off never removes an increase.
+        long budget(long allowance){return allowance+extra;}
+        long remaining(long allowance){return budget(allowance)-usage();}
         String wageShare(long value){
             if(salary<=0)return "—";
             if(value<=0)return "0%";

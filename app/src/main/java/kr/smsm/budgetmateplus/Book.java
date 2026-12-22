@@ -15,7 +15,7 @@ final class Book extends SQLiteOpenHelper {
         return single;
     }
     private final SharedPreferences prefs;
-    Book(Context c){super(c,"budget.db",null,6);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
+    Book(Context c){super(c,"budget.db",null,7);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
     static void addBilling(SQLiteDatabase db){
         db.execSQL("CREATE TABLE card_schedule(normalized TEXT PRIMARY KEY,name TEXT NOT NULL,pay_day INTEGER NOT NULL,close_day INTEGER NOT NULL)");
         for(String field:new String[]{"pay_day","close_day","first_bill","discount_type","discount_value","discount_cap"})
@@ -24,6 +24,9 @@ final class Book extends SQLiteOpenHelper {
     private static void addBudgetIncome(SQLiteDatabase db){
         db.execSQL("ALTER TABLE tx ADD COLUMN budget_income INTEGER NOT NULL DEFAULT 0");
     }
+    private static void addIncreases(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE budget_increase(day INTEGER PRIMARY KEY,amount INTEGER NOT NULL CHECK(amount>0))");
+    }
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE tx(id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL, amount INTEGER NOT NULL, kind INTEGER NOT NULL, title TEXT NOT NULL, source TEXT, category TEXT, memo TEXT, pkg TEXT, signature TEXT, confirmed INTEGER NOT NULL DEFAULT 0, months INTEGER NOT NULL DEFAULT 1, first_part INTEGER NOT NULL DEFAULT 1, annual_bp INTEGER NOT NULL DEFAULT 0, peer INTEGER NOT NULL DEFAULT 0, auto_category INTEGER NOT NULL DEFAULT 0, advances TEXT NOT NULL DEFAULT '')");
         addBilling(db);
@@ -31,6 +34,7 @@ final class Book extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX chronology ON tx(stamp DESC)");
         db.execSQL("CREATE TABLE labels(token TEXT PRIMARY KEY,category TEXT)");
         db.execSQL("CREATE TABLE budget(period TEXT PRIMARY KEY,amount INTEGER)");
+        addIncreases(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int old,int target){
         if(old==1)db.execSQL("ALTER TABLE tx ADD COLUMN months INTEGER NOT NULL DEFAULT 1");
@@ -45,6 +49,7 @@ final class Book extends SQLiteOpenHelper {
         }
         if(old<5&&target>=5)addBilling(db);
         if(old<6&&target>=6)addBudgetIncome(db);
+        if(old<7&&target>=7)addIncreases(db);
     }
     Map<String,Billing.Card> cards(){
         Map<String,Billing.Card> out=new LinkedHashMap<>();
@@ -83,7 +88,40 @@ final class Book extends SQLiteOpenHelper {
     }
     void setLimit(Span span,long amount){
         ContentValues v=new ContentValues();v.put("period",span.monthKey());v.put("amount",amount);
-        getWritableDatabase().insertWithOnConflict("budget",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+        if(getWritableDatabase().insertWithOnConflict("budget",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new SQLiteException();
+    }
+    // Only the recurring limit uses carry-forward. A dated increase belongs
+    // to exactly one cycle, including after changing the monthly start day.
+    private String[] increaseDays(Span span){
+        return new String[]{""+span.from.toEpochDay(),""+span.to.toEpochDay()};
+    }
+    long increase(Span span){
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT COALESCE(SUM(amount),0) FROM budget_increase WHERE day>=? AND day<?",increaseDays(span))){
+            c.moveToFirst();return c.getLong(0);
+        }
+    }
+    long allowance(Span span){return limit(span)+increase(span);}
+    // Save only edited components. Saving an increase must never create a
+    // recurring budget override for this or any later month.
+    void saveBudget(Span span,LocalDate today,long base,long once){
+        if(base<0||base>MAX||once<0||once>MAX||!span.to.isAfter(span.from))throw new IllegalArgumentException("budget amount");
+        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        try{
+            if(base!=limit(span)){
+                if(base==0)throw new IllegalArgumentException("base budget");
+                setLimit(span,base);
+            }
+            if(once!=increase(span)){
+                db.delete("budget_increase","day>=? AND day<?",increaseDays(span));
+                if(once>0){
+                    ContentValues row=new ContentValues();
+                    row.put("day",(span.has(today)?today:span.from).toEpochDay());row.put("amount",once);
+                    db.insertOrThrow("budget_increase",null,row);
+                }
+            }
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
     }
     void moveActiveLimit(Span old,Span next) {
         if(old.monthKey().equals(next.monthKey()))return;

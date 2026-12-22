@@ -84,6 +84,7 @@ public class AppTest {
     }
     static void clean(MainActivity a){
         a.db.getWritableDatabase().delete("tx",null,null);a.db.getWritableDatabase().delete("budget",null,null);
+        a.db.getWritableDatabase().delete("budget_increase",null,null);
         a.db.clearLabels();a.pref.edit().clear().commit();a.tab(0);
     }
     @Test public void inputAndRestart()throws Exception{

@@ -32,7 +32,7 @@ public final class BudgetWidget extends AppWidgetProvider {
             Span cycle=cycle(today,MoneyListener.prefs(c).getInt("start",1));
             Book db=Book.open(c);
             Summary summary=new Summary(db.list(cycle),today);
-            return new Data(summary.budget(db.limit(cycle)),summary.usage(),cycle.left(today));
+            return new Data(summary.budget(db.allowance(cycle)),summary.usage(),cycle.left(today));
         }
         Hero view(Context c,boolean hide){
             Hero h=new Hero(c,!car(c));h.motion=motion(c);h.widget=true;h.masked=hide;h.bind(limit,spent,left,false);

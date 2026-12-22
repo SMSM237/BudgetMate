@@ -173,11 +173,11 @@ public class IncomeTest {
         Entry dep=put(INCOME,"정산",375000,4,false);
         put(SPEND,"동네 마트",55000,2,false);
         a.db.saveCard(new Billing.Card("한빛카드",22,9),null);
-        // Remove the only column added since 0.6.2 and reopen the genuine v5 layout.
+        // Recreate the v5 layout before income switches and independent budget increases.
         SQLiteDatabase old=a.db.getWritableDatabase();
-        old.execSQL("ALTER TABLE tx DROP COLUMN budget_income");old.setVersion(5);
+        old.execSQL("DROP TABLE budget_increase");old.execSQL("ALTER TABLE tx DROP COLUMN budget_income");old.setVersion(5);
         a.db.close();Book.single=null;a.db=Book.open(a);
-        assertEquals(6,a.db.getReadableDatabase().getVersion());
+        assertEquals(7,a.db.getReadableDatabase().getVersion());
         assertEquals(375000,sum().income);assertEquals(55000,sum().spent);
         assertEquals(1500000,a.db.limit(a.period));assertEquals(1,a.db.cards().size());
         assertEquals(0,sum().extra);assertFalse(a.db.find(dep.id).addToBudget);
