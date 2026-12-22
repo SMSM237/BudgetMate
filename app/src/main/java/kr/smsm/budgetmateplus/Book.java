@@ -14,15 +14,19 @@ final class Book extends SQLiteOpenHelper {
         return single;
     }
     private final SharedPreferences prefs;
-    Book(Context c){super(c,"budget.db",null,5);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
+    Book(Context c){super(c,"budget.db",null,6);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
     static void addBilling(SQLiteDatabase db){
         db.execSQL("CREATE TABLE card_schedule(normalized TEXT PRIMARY KEY,name TEXT NOT NULL,pay_day INTEGER NOT NULL,close_day INTEGER NOT NULL)");
         for(String field:new String[]{"pay_day","close_day","first_bill","discount_type","discount_value","discount_cap"})
             db.execSQL("ALTER TABLE tx ADD COLUMN "+field+" INTEGER NOT NULL DEFAULT 0");
     }
+    private static void addBudgetIncome(SQLiteDatabase db){
+        db.execSQL("ALTER TABLE tx ADD COLUMN budget_income INTEGER NOT NULL DEFAULT 0");
+    }
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE tx(id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL, amount INTEGER NOT NULL, kind INTEGER NOT NULL, title TEXT NOT NULL, source TEXT, category TEXT, memo TEXT, pkg TEXT, signature TEXT, confirmed INTEGER NOT NULL DEFAULT 0, months INTEGER NOT NULL DEFAULT 1, first_part INTEGER NOT NULL DEFAULT 1, annual_bp INTEGER NOT NULL DEFAULT 0, peer INTEGER NOT NULL DEFAULT 0, auto_category INTEGER NOT NULL DEFAULT 0, advances TEXT NOT NULL DEFAULT '')");
         addBilling(db);
+        addBudgetIncome(db);
         db.execSQL("CREATE INDEX chronology ON tx(stamp DESC)");
         db.execSQL("CREATE TABLE labels(token TEXT PRIMARY KEY,category TEXT)");
         db.execSQL("CREATE TABLE budget(period TEXT PRIMARY KEY,amount INTEGER)");
@@ -39,6 +43,7 @@ final class Book extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE tx ADD COLUMN advances TEXT NOT NULL DEFAULT ''");
         }
         if(old<5&&target>=5)addBilling(db);
+        if(old<6&&target>=6)addBudgetIncome(db);
     }
     Map<String,Billing.Card> cards(){
         Map<String,Billing.Card> out=new LinkedHashMap<>();
@@ -117,6 +122,7 @@ final class Book extends SQLiteOpenHelper {
                 t.autoCategory=c.getInt(15)!=0;t.advances=Repayments.decode(c.getString(16));
                 t.payDay=c.getInt(17);t.closeDay=c.getInt(18);t.firstBill=c.getLong(19);t.discountType=c.getInt(20);
                 t.discountValue=c.getLong(21);t.discountCap=c.getLong(22);t.keepBilling=true;
+                t.addToBudget=c.getInt(23)!=0;
                 list.add(t);
             }
         }
@@ -132,11 +138,21 @@ final class Book extends SQLiteOpenHelper {
     List<Entry> list(Span s){return Installments.project(window(s),s,prefs.getInt("start",1));}
     private void clearLink(SQLiteDatabase db,long id){
         String key=Long.toString(id);
-        db.execSQL("UPDATE tx SET peer=0 WHERE id=? OR peer=? OR peer=?",new Object[]{key,key,"-"+key});
+        // A linked saving uses the credit side only. Restore its original income
+        // category and budget flag when the link is undone or its peer deleted.
+        db.execSQL("UPDATE tx SET kind=CASE WHEN peer>0 AND kind=? THEN ? ELSE kind END,peer=0 WHERE id=? OR peer=? OR peer=?",
+                new Object[]{SAVING,INCOME,key,key,"-"+key});
     }
     void unlink(long id){
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{clearLink(db,id);db.setTransactionSuccessful();}finally{db.endTransaction();}
+    }
+    boolean setBudgetIncome(Entry income,boolean enabled){
+        if(income.id<=0||!income.canAdd())return false;
+        ContentValues values=new ContentValues();values.put("budget_income",enabled?1:0);
+        return getWritableDatabase().update("tx",values,
+            "id=? AND kind=? AND peer<=0 AND amount=? AND stamp=? AND coalesce(category,'')<>?",
+            new String[]{""+income.id,""+INCOME,""+income.amount,""+income.at,SALARY})==1;
     }
     void remove(long id){
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
@@ -146,7 +162,8 @@ final class Book extends SQLiteOpenHelper {
     List<Transfers.Pair> candidates(Span s){
         return Transfers.find(query(epoch(s.from)-Transfers.GAP,epoch(s.to)+Transfers.GAP),s);
     }
-    boolean pair(Transfers.Pair pair,boolean own){
+    boolean pair(Transfers.Pair pair,boolean own){return pair(pair,own,false);}
+    boolean pair(Transfers.Pair pair,boolean own,boolean saving){
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{
             List<Entry> rows=read("id=? OR id=?",new String[]{""+pair.debit.id,""+pair.credit.id});
@@ -159,7 +176,7 @@ final class Book extends SQLiteOpenHelper {
                 !in.source.equals(pair.credit.source)||!out.source.equals(pair.debit.source))return false;
             int sign=own?1:-1;
             db.execSQL("UPDATE tx SET peer=? WHERE id=?",new Object[]{sign*in.id,out.id});
-            db.execSQL("UPDATE tx SET peer=? WHERE id=?",new Object[]{sign*out.id,in.id});
+            db.execSQL("UPDATE tx SET peer=?,kind=? WHERE id=?",new Object[]{sign*out.id,own&&saving?SAVING:INCOME,in.id});
             db.setTransactionSuccessful();return true;
         }finally{db.endTransaction();}
     }
@@ -223,6 +240,8 @@ final class Book extends SQLiteOpenHelper {
             ContentValues v=new ContentValues();
             if(!t.advances.isEmpty())Repayments.schedule(t,prefs.getInt("start",1));
             if(t.kind!=SPEND)Billing.clear(t);
+            if(!t.canAdd())t.addToBudget=false;
+            v.put("budget_income",t.budgetIncome()?1:0);
             Billing.validate(t);
             v.put("pay_day",t.payDay);v.put("close_day",t.closeDay);v.put("first_bill",t.firstBill);
             v.put("discount_type",t.discountType);v.put("discount_value",t.discountValue);v.put("discount_cap",t.discountCap);

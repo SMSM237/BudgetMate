@@ -231,6 +231,20 @@ final class HistoryPage {
         left.post(()->{left.scrollTo(0,top);right.scrollTo(0,side);});
         a.toast(feedback);
     }
+    void chooseIncome(History.Row row){
+        if(!row.selected){a.toast("먼저 저장할 거래를 체크해 주세요.");return;}
+        Entry e=row.entry;
+        String[] choices={"일반 수입","일반 수입 · 예산에 더하기","월급","저축"};
+        int current=e.kind==SAVING?3:e.salary()?2:e.budgetIncome()?1:0;
+        new AlertDialog.Builder(a).setTitle(e.name+" · "+won(e.amount))
+            .setSingleChoiceItems(choices,current,(d,i)->{
+                d.dismiss();if(saving||plan==null)return;
+                e.setIncomeType(i<=1?0:i-1);e.addToBudget=i==1;
+                int top=a.scroll.getScrollY(),side=a.other.getScrollY();
+                a.show();ScrollView l=a.scroll,r=a.other;
+                l.post(()->{l.scrollTo(0,top);r.scrollTo(0,side);});
+            }).setNegativeButton("취소",null).show();
+    }
     void review(){
         History data=plan.data;
         LinearLayout c=a.card(a.first);
@@ -256,6 +270,9 @@ final class HistoryPage {
         a.space(c,8);
         String explanation=plan.possible>0?"중복 의심 "+plan.possible+"건은 제외했어요. 별도 거래면 선택하세요.":"선택한 거래만 저장해요. 이체는 합계에서 제외해요.";
         a.message(c,explanation);
+        for(History.Row r:plan.rows)if(r.entry.kind==INCOME||r.entry.kind==SAVING){
+            a.space(c,7);a.message(c,"수입 옆의 분류를 눌러 예산 반영 여부, 월급 또는 저축을 선택하세요.");break;
+        }
         boolean files=false;
         for(History.Row r:plan.rows)if(ImportCategories.file(r.entry)){files=true;break;}
         if(files){
@@ -278,12 +295,13 @@ final class HistoryPage {
         long already=new Summary(Installments.project(before,data.range,a.start)).spent;
         Map<History.Row,TextView> chips=new LinkedHashMap<>();
         Runnable update=()->{
-            List<Entry> selected=plan.chosen();Summary sums=new Summary(selected);
+            List<Entry> selected=plan.chosen();Summary sums=new Summary(selected,a.today);
             if(!selected.isEmpty()){
                 List<Entry> combined=new ArrayList<>(before);combined.addAll(selected);
                 sums.spent=new Summary(Installments.project(combined,data.range,a.start)).spent-already;
             }
-            totals.setText("순지출 "+won(sums.spent)+"  ·  수입 "+won(sums.income));
+            totals.setText("순지출 "+won(sums.spent)+"  ·  수입 "+won(sums.income)+
+                (sums.savings>0?"\n저축 "+won(sums.savings):"")+(sums.extra>0?"\n예산에 더할 수입 +"+won(sums.extra):""));
             save.setText(selected.size()+"건 저장");save.setEnabled(!selected.isEmpty());save.setAlpha(selected.isEmpty()?.42f:1f);
         };
         update.run();
@@ -310,7 +328,14 @@ final class HistoryPage {
                 a.full(body,a.one("결제 "+Billing.first(e)+(Billing.discount(e)>0?" · 할인 "+won(Billing.discount(e)):""),12,GREEN,true));
             }
             String duplicate=row.duplicate?"중복 의심 · ":"";
-            if(ImportCategories.file(e)){
+            if(e.kind==INCOME||e.kind==SAVING){
+                LinearLayout meta=a.full(body,a.row());
+                a.flex(meta,a.one(duplicate+when+" · "+e.source,12,row.duplicate?0xffa45100:MUTE,false));
+                a.space(meta,4);
+                TextView tag=a.fit(meta,a.chip((e.budgetIncome()?"예산 반영":e.label())+"  〉",GREEN,0xffe8f7f1));
+                tag.setContentDescription(e.name+" 수입 분류");tag.setMinHeight(a.dp(37));
+                a.press(tag,()->chooseIncome(row));item.setMinimumHeight(a.dp(76));
+            }else if(ImportCategories.file(e)){
                 LinearLayout meta=a.full(body,a.row());
                 a.flex(meta,a.one(duplicate+when+(e.source.isEmpty()?"":" · "+e.source),12,row.duplicate?0xffa45100:MUTE,row.duplicate));
                 a.space(meta,4);

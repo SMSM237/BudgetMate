@@ -52,7 +52,7 @@ public class ExtrasTest {
         assertNotNull(image.getDrawable());assertEquals(masked.getContentDescription(),image.getContentDescription());
         assertTrue(image.performClick());assertEquals(BudgetWidget.OPEN,Shadows.shadowOf(a).getNextStartedActivity().getAction());
         AppTest.add(a,"예시 구매",960000,"쇼핑","국민카드",SPEND,10,0,0);
-        a.go("settings");AppTest.tap(a,"고양이 위젯");AppTest.render(a,false,"widgetOptions");
+        a.go("settings");AppTest.tap(a,"예산 위젯");AppTest.render(a,false,"widgetOptions");
         Switch toggle=(Switch)AppTest.find(a.root,"위젯 금액 숨기기");assertTrue(toggle.isChecked());
         toggle.performClick();assertFalse(BudgetWidget.hidden(a));
         AppTest.render(a,true,"widgetWide");AppTest.tap(a,"금액 숨기기");assertTrue(BudgetWidget.hidden(a));

@@ -2,120 +2,101 @@ package kr.smsm.budgetmateplus;
 
 import android.graphics.*;
 
-/** The original scarf-and-wallet character. Coordinates are relative to the paws. */
-final class Cat {
-    private static final int INK=0xff413226,CREAM=0xfffffcf4,ORANGE=0xffffb24e;
-    private static class Shape extends Path {
-        Shape(float x,float y){moveTo(x,y);}
-        Shape l(float x,float y){lineTo(x,y);return this;}
-        Shape q(float a,float b,float x,float y){quadTo(a,b,x,y);return this;}
-        Shape c(float a,float b,float d,float e,float x,float y){cubicTo(a,b,d,e,x,y);return this;}
-        Shape end(){close();return this;}
-    }
-    private final Shape tail=new Shape(0,4).c(-10,7,-14,0,-14,-5).c(-14,-10,-20,-11,-21,-6)
-        .c(-22,-1,-19,11,-2,11).end();
-    private final Shape tip=new Shape(-14,-4).c(-14,-11,-20,-10,-20,-6).l(-20,-4).end();
-    private final Shape body=new Shape(-12,-21).c(-14,-16,-18,-7,-11,-5).q(-2,-2,7,-6).q(14,-10,10,-21).end();
-    private final Shape ribbon=new Shape(-11,-20).q(-20,-27,-24,-20).l(-21,-18).l(-23,-15).q(-15,-15,-11,-20).end();
-    private final Shape scarf=new Shape(-12,-19).q(-4,-14,11,-20).l(10,-16).q(2,-11,-14,-16).end();
-    private final Shape head=new Shape(-12,-23).q(-18,-28,-15,-40).l(-14,-48).q(-14,-51,-10,-49)
-        .l(-3,-45).q(3,-46,8,-44).l(15,-48).q(18,-50,18,-46).l(19,-36).q(24,-26,16,-22).q(4,-16,-12,-23).end();
-    private final Shape patch=new Shape(-14,-40).l(-13,-47).q(-13.3f,-49,-10,-47).l(-3,-43).l(0,-44).q(-4,-34,-14,-33).end();
-    private final Shape spot=new Shape(10,-43).l(16,-47).l(17.5f,-37).q(11,-37,10,-43).end();
-    private final Shape ear=new Shape(-11,-42).l(-11,-46).l(-7,-43).end();
-    private final Shape otherEar=new Shape(14,-43).l(16,-45).l(16,-41).end();
-    private final Shape smile=new Shape(4,-30).q(5,-27,7.1f,-29.8f).q(9,-27,10.3f,-30);
-    private final Shape nose=new Shape(5.5f,-31.6f).l(8.5f,-31.6f).l(7,-30).end();
-    private final Shape paw=new Shape(3,-14).q(2,-10,7,-10).q(11,-11,8,-14);
-    private final Shape happy=new Shape(-2,0).q(0,-3.5f,2,0);
-    private final Shape heart=new Shape(0,5).c(-11,-2,-4,-9,0,-4).c(4,-9,11,-2,0,5).end();
-    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-    Cat(){p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);}
-    private void fill(int color){p.setStyle(Paint.Style.FILL);p.setColor(color);}
-    private void edge(float w,int color){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);p.setColor(color);}
-    private void shape(Canvas c,Path path,int color,float border){
-        if(color!=0){fill(color);c.drawPath(path,p);}
-        if(border>0){edge(border,INK);c.drawPath(path,p);}
-    }
-    private void box(Canvas c,float x,float y,float w,float h,float r,int color,float stroke){
-        fill(color);c.drawRoundRect(x,y,x+w,y+h,r,r,p);
-        edge(stroke,INK);c.drawRoundRect(x,y,x+w,y+h,r,r,p);
-    }
-    private static float sin(double r){return (float)Math.sin(r);}
-    private static float pulse(float t,float start,float duration){
-        if(t<=start||t>=start+duration)return 0;
-        float x=sin((t-start)*Math.PI/duration);return x*x;
-    }
-    private static float jump(float time,float start,float length){
-        float t=(time-start)/length;
-        return t>0&&t<1?4*t*(1-t):0;
-    }
-    private void eye(Canvas c,float x,float y,float blink,boolean delighted){
-        c.save();c.translate(x,y);
-        if(delighted)shape(c,happy,0,1.8f);
-        else{
-            float h=2.35f-blink*1.65f,w=1.65f+blink*.55f;
-            fill(INK);c.drawOval(-w,-h,w,h,p);
-            if(blink<.35f){fill(0xfffffdf2);c.drawCircle(.45f,-.85f,.52f,p);}
-        }
-        c.restore();
-    }
-    private void love(Canvas c,float x,float y,float t,float size,int color){
-        if(t<=0||t>=1)return;
-        float scale=size*Math.min(1,Math.min(6*t,4*(1-t)));
-        c.save();c.translate(x+2*sin(t*6.28),y-19*t);c.rotate(13*sin(t*6.28));c.scale(scale,scale);
-        edge(2.7f,0xfffff8eb);c.drawPath(heart,p);shape(c,heart,color,0);c.restore();
-    }
+/** A calico with a teal coin purse, a dark ear and a striped question-mark tail. */
+final class Cat extends Companion {
+    private static final int TABBY=0xffed873e,SLATE=0xff514954,PINK=0xffff9890;
+    Cat(){super(0xff372d34);}
 
-    /** Draw on the budget track, returning how far the speech bubble should lift. */
-    float draw(Canvas c,float x,long elapsed,long tap,boolean walking){
-        float time=elapsed/1000f,t=tap/1000f,phase=time%8.4f;
-        boolean joy=t>=0&&t<1.35f;
-        float bounce=joy?jump(t,.11f,.47f)+.51f*jump(t,.62f,.32f):0;
-        float crouch=joy?pulse(t,0,.13f)+pulse(t,.55f,.1f)+.6f*pulse(t,.92f,.11f):0;
-        float look=joy||walking?0:pulse(phase,2.15f,2.25f);
-        float stride=walking?sin(time*22):0;
-        float stretch=sin(time*3.45f);
-        float rise=9.5f*bounce+(walking?2.5f*Math.abs(stride):0);
-        float blink=Math.max(pulse(time%3.25f,1.1f,.23f),pulse(phase,6.35f,.22f));
-        float wag=joy?sin(t*17):sin(time*4.05f+.75*sin(time*1.9));
-        c.save();c.translate(x,149.8f);c.scale(.925f,.925f);
-        float shadow=23-6*bounce;
-        fill(0x27574215);c.drawOval(-shadow,-2.7f,shadow,2.7f,p);
-        c.translate(0,-rise);
-        c.save();c.rotate(10+22*wag,-13,-10);
-        c.translate(-13,-14);shape(c,tail,0xfffff9ee,2.1f);shape(c,tip,0xffffad4b,0);c.restore();
-        for(int i=-1;i<=1;i+=2){
-            c.save();c.translate(i<0?-7:8,-6-bounce-Math.max(0,i*stride)*1.8f);
-            c.rotate(-i*(14+36*stride+36*bounce)+(i<0?0:-6));
-            box(c,-4,-6,8,12,4,i<0?0xffffe0ae:0xfffffaf0,2);c.restore();
+    private void tail(Canvas c,float wag){
+        c.save();c.translate(-9,-8);c.rotate(14*wag);
+        from(0,0);path.cubicTo(-13,4,-22,-5,-18,-14);path.cubicTo(-16,-18,-11,-17,-11,-13);
+        ink(outline,8);c.drawPath(path,pen);ink(TABBY,4.6f);c.drawPath(path,pen);
+        line(c,-16,-3,-17,-4.5f,SLATE,4.6f);line(c,-18.7f,-9,-18.4f,-10.5f,MILK,4.1f);
+        oval(c,-11.4f,-13.7f,2.5f,2.4f,SLATE,0);c.restore();
+    }
+    private void eye(Canvas c,float x,float blink,boolean happy){
+        if(happy){
+            from(x-2,-30);path.quadTo(x,-33.5f,x+2,-30);paint(c,0,1.65f);
+        }else{
+            oval(c,x,-31,1.7f+.3f*blink,2.6f-2*blink,outline,0);
+            if(blink<.45f)oval(c,x+.52f,-32,.54f,.63f,Color.WHITE,0);
         }
-        c.scale(1+.045f*crouch,1-.065f*crouch+.012f*stretch);
-        shape(c,body,0xfffffbed,2);
-        c.save();c.rotate(9*sin(time*6.7f)+12*bounce,-12,-19);shape(c,ribbon,0xff2b8c7b,1.7f);c.restore();
-        shape(c,scarf,0xff32ac91,1.9f);
-        c.save();c.translate(-1.3f*look,-.63f*stretch);
-        c.rotate(2.6f*sin(time*2.76)-9*look+6*bounce,2,-21);
-        shape(c,head,CREAM,2.2f);shape(c,patch,ORANGE,0);shape(c,spot,ORANGE,0);
-        shape(c,ear,0xffee8b79,0);shape(c,otherEar,0xffed8365,0);
-        float turn=look+.3f*pulse(phase,6.05f,1.3f);
-        c.save();c.translate(-5.7f*turn,-1.2f*look);
-        eye(c,.4f,-33,blink,joy);eye(c,13.8f,-32.6f,blink,joy);
-        fill(joy?0xffff917d:0xffffb59c);
-        c.drawOval(-7.1f,-30.8f,-1.9f,-28.2f,p);c.drawOval(15.2f,-30.2f,18.8f,-27.8f,p);
-        if(joy){fill(0xffed8365);c.drawOval(5.5f,-29.5f,8.4f,-26.7f,p);}
-        shape(c,smile,0,1.3f);shape(c,nose,INK,0);c.restore();
-        edge(1.15f,INK);c.drawLine(-12,-31,-17,-32,p);c.drawLine(-12,-28.5f,-17,-27,p);c.restore();
-        c.save();c.rotate(3*stretch+8*stride-14*bounce,6,-12);
-        box(c,6,-17,13,10.5f,3,0xfff6a442,1.6f);box(c,13,-14,6,4,1,0xffffdc7c,1);
-        fill(INK);c.drawCircle(15,-12,.85f,p);shape(c,paw,0xfffffdf5,1.8f);c.restore();
+    }
+    private void face(Canvas c,float blink,boolean happy,float tilt,float glance){
+        c.save();c.rotate(tilt,1,-23);c.translate(glance,0);
+        from(-18,-34);path.lineTo(-17,-48);path.quadTo(-17,-51,-14,-49);
+        path.lineTo(-6,-44);path.quadTo(2,-46,8,-43);path.lineTo(16,-48);
+        path.quadTo(19,-50,19,-46);path.lineTo(19.8f,-35);
+        path.cubicTo(25,-25,18,-19,7,-19);path.cubicTo(-13,-17,-24,-22,-18,-34);path.close();
+        paint(c,MILK,0);
+        c.save();c.clipPath(path);
+        from(-22,-52);path.lineTo(0,-52);path.cubicTo(0,-39,-5,-34,-12,-33);
+        path.lineTo(-22,-27);path.close();paint(c,SLATE,0);
+        from(6,-49);path.cubicTo(5,-39,14,-37,12,-30);path.quadTo(17,-26,24,-28);
+        path.lineTo(24,-51);path.close();paint(c,TABBY,0);
         c.restore();
-        if(joy){
-            int side=x>318?-1:1;
-            love(c,x+side*33,121,(t-.12f)/.92f,1.03f,0xfffc5966);
-            love(c,x+side*46,128,(t-.33f)/.97f,.73f,0xffff8395);
-            love(c,x+side*31,130,(t-.68f)/.66f,.52f,0xfffc5966);
+        from(-18,-34);path.lineTo(-17,-48);path.quadTo(-17,-51,-14,-49);
+        path.lineTo(-6,-44);path.quadTo(2,-46,8,-43);path.lineTo(16,-48);
+        path.quadTo(19,-50,19,-46);path.lineTo(19.8f,-35);
+        path.cubicTo(25,-25,18,-19,7,-19);path.cubicTo(-13,-17,-24,-22,-18,-34);path.close();
+        paint(c,0,2.1f);
+        from(-14.3f,-39);path.lineTo(-14,-45);path.lineTo(-9,-41);path.close();paint(c,PINK,0);
+        from(12,-41);path.lineTo(16.4f,-44.1f);path.lineTo(16.7f,-38);path.close();paint(c,PINK,0);
+        c.save();c.translate(glance*.55f,0);
+        eye(c,-3,blink,happy);eye(c,10,blink,happy);
+        oval(c,-8,-27.5f,3,1.7f,PINK,0);oval(c,14.5f,-27.4f,2.7f,1.6f,PINK,0);
+        if(happy)oval(c,3.6f,-25,1.9f,2.3f,PINK,1);
+        oval(c,3.6f,-29,1.35f,1,outline,0);
+        from(.3f,-26.8f);path.quadTo(2,-25,3.6f,-27.7f);path.quadTo(5,-25,7,-27);paint(c,0,1.2f);
+        c.restore();
+        for(int i:new int[]{-1,1}){
+            line(c,1+i*15,-28,1+i*22,-29,outline,1.15f);
+            line(c,1+i*15,-25.5f,1+i*21,-24.4f,outline,1.15f);
         }
-        return Math.min(7.8f,rise*.83f)+1.7f*look;
+        c.restore();
+    }
+    private void heart(Canvas c,float x,float y,float t){
+        if(t<=0||t>=1)return;
+        float size=Math.min(1,Math.min(t*5,(1-t)*4));
+        c.save();c.translate(x+sin(t*6)*3,y-t*17);c.rotate(-10+20*t);
+        c.scale(size,size);from(0,6);path.cubicTo(-14,-3,-5,-10,0,-4);
+        path.cubicTo(5,-10,14,-3,0,6);path.close();ink(MILK,3);c.drawPath(path,pen);
+        paint(c,0xffff587a,0);c.restore();
+    }
+    @Override float draw(Canvas c,float x,long elapsed,long tap,boolean moving){
+        float t=elapsed*.001f,react=tap*.001f,phase=(float)(t*Math.PI*2/2.4);
+        boolean joyful=tap>=0&&tap<1280;
+        float jump=0;
+        if(joyful){
+            float u=(react-.1f)/.56f;
+            jump=Math.max(0,4*u*(1-u))+pulse(react,.67f,.31f)*.4f;
+        }
+        float step=moving?sin(t*21):0;
+        float lift=jump*9+Math.abs(step)*1.9f;
+        float breath=sin(phase*2);
+        c.save();c.translate(x,149.8f);
+        oval(c,-1,-.1f,20-5*jump,2.8f,0x30573328,0);
+        c.translate(0,-lift);tail(c,sin(phase*2+.3f)+jump*.5f);
+        for(int i=-1;i<=1;i+=2){
+            c.save();c.translate(i*7,-7-Math.max(0,step*i)*2);
+            c.rotate(-i*jump*30+step*i*34);rect(c,-4.5f,-4,9,11,4,MILK,1.8f);c.restore();
+        }
+        c.scale(1+.04f*pulse(react,0,.12f),1+.017f*breath-.08f*pulse(react,0,.12f));
+        rect(c,-13,-24,26,20,9,MILK,2);
+        line(c,-10,-19,9,-6,outline,4);line(c,-10,-19,9,-6,JADE,2.1f);
+        c.save();c.rotate(5*breath+15*step,7,-14);
+        rect(c,0,-16,16,12,4,0xff25b79d,1.7f);line(c,3,-13,13,-13,MILK,1);
+        oval(c,8,-10,3.8f,3.8f,HONEY,1.1f);sparkle(c,8,-10,2.7f,MILK);c.restore();
+        c.save();c.rotate(joyful?45+sin(react*20)*22:7*breath,-11,-15);
+        oval(c,-11,-12,4.1f,5.1f,MILK,1.7f);c.restore();
+        oval(c,13,-14,3.6f,3.7f,MILK,1.6f);
+        face(c,pulse(t%2.4f,1.02f,.24f),joyful,3*sin(phase)-8*jump,1.1f*sin(phase));
+        c.restore();
+        int side=x>321?-1:1;
+        if(joyful){
+            heart(c,x+side*33,124,(react-.14f)/.86f);
+            heart(c,x+side*46,133,(react-.36f)/.87f);
+        }else sparkle(c,x+side*29,116,4.5f*pulse(t%2.4f,1.45f,.7f),0xffff9c28);
+        return lift*.7f;
     }
 }

@@ -47,50 +47,63 @@ final class Art {
     }
     static class Hero extends Painting {
         long amount,expense;
+        android.widget.TextView budgetLabel;
         int days;
         boolean cat,historic;
         float position;
         boolean motion,petting,widget,masked;
         long touchedAt=-10000;
-        final Cat kitten;
+        final Companion actorArt;
+        final String cheer;
+        private static final String[] CHEERS={
+            "아낄 땐 알뜰하게, 쓸 땐 즐겁게!","오늘도 나답게, 기분 좋게!",
+            "작은 저축이 내일의 여행이 돼요","오늘의 나를 위해 기분 좋게 써요",
+            "오늘 한 번 더 생각하고 사요","조금씩 모아도 충분히 잘하고 있어요",
+            "좋아하는 일엔 기꺼이 써요","오늘도 즐겁게 살아봐요!",
+            "한 걸음씩, 내 속도로 가요"
+        };
         final Rect visible=new Rect();
         android.animation.ValueAnimator animator;
-        Hero(Context c,boolean warm){super(c);cat=warm;kitten=cat?new Cat():null;}
+        Hero(Context c,boolean warm){
+            super(c);cat=warm;actorArt=Companion.create(cat);
+            cheer=CHEERS[(int)Math.floorMod(java.time.LocalDate.now().toEpochDay(),(long)CHEERS.length)];
+        }
         boolean animated(){return motion&&android.animation.ValueAnimator.areAnimatorsEnabled();}
         float actorX(){return Math.min(cat?349:344,Math.max(cat?38:46,20+344*position));}
-        boolean hitsCat(MotionEvent event){
-            if(!cat||!animated()||getWidth()<=0)return false;
+        boolean hitsActor(MotionEvent event){
+            if(!animated()||getWidth()<=0)return false;
             float scale=384f/getWidth(),y=event.getY()*scale;
-            return Math.abs(event.getX()*scale-actorX())<34&&y>=92&&y<=155;
+            return Math.abs(event.getX()*scale-actorX())<(cat?34:44)&&y>=92&&y<=155;
         }
         void pet(){
             touchedAt=android.os.SystemClock.uptimeMillis();invalidate();
         }
         @Override public boolean onTouchEvent(MotionEvent event){
             int op=event.getActionMasked();
-            if(op==MotionEvent.ACTION_DOWN)petting=hitsCat(event);
+            if(op==MotionEvent.ACTION_DOWN)petting=hitsActor(event);
             if(!petting)return super.onTouchEvent(event);
-            if(op==MotionEvent.ACTION_UP&&hitsCat(event))pet();
+            if(op==MotionEvent.ACTION_UP&&hitsActor(event))pet();
             if(op==MotionEvent.ACTION_CANCEL||op==MotionEvent.ACTION_UP)petting=false;
             return true;
         }
         private static final int PET=0x01100888;
         @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info){
             super.onInitializeAccessibilityNodeInfo(info);
-            if(cat&&animated())info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(PET,"고양이 쓰다듬기"));
+            if(animated())info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(PET,cat?"고양이 쓰다듬기":"자동차 출발"));
         }
         @Override public boolean performAccessibilityAction(int action,android.os.Bundle args){
-            if(action==PET&&cat&&animated()){pet();return true;}
+            if(action==PET&&animated()){pet();return true;}
             return super.performAccessibilityAction(action,args);
         }
         @Override public void onVisibilityAggregated(boolean visible){
             super.onVisibilityAggregated(visible);
-            if(visible&&cat&&motion)invalidate();
+            if(visible&&motion)invalidate();
         }
         void bind(long amount,long expense,int days,boolean historic){
             this.amount=amount;this.expense=Math.max(0,expense);this.days=days;this.historic=historic;
+            if(budgetLabel!=null)budgetLabel.setText(amount>0?"예산 "+won(amount):"예산 설정");
             position=amount<=0?0:Math.min(1f,(float)this.expense/amount);
-            if(widget)setContentDescription((masked?"금액 숨김":amount==0?"월 예산 설정":(this.expense>amount?"초과 금액 ":"남은 예산 ")+won(Math.abs(amount-this.expense)))+
+            if(widget)setContentDescription((masked?"금액 숨김 · "+cheer:amount==0?"월 예산 설정":(this.expense>amount?"초과 금액 ":"남은 예산 ")+won(Math.abs(amount-this.expense)))+
                 " · 사용률 "+pct(this.expense,amount)+" · "+days+"일 남음 · 가계부 열기");
             else setContentDescription((amount==0?"월 예산 설정":(this.expense>amount?"초과 금액 ":"남은 예산 ")+won(Math.abs(amount-this.expense))+" · 사용률 "+pct(this.expense,amount))+
                 " · "+(historic?"지난 예산 기간":days+"일 남음")+" · 예산 변경");
@@ -108,21 +121,24 @@ final class Art {
         }
         @Override protected void onDetachedFromWindow(){if(animator!=null)animator.end();super.onDetachedFromWindow();}
         @Override protected void onMeasure(int widthSpec,int heightSpec){
-            int w=MeasureSpec.getSize(widthSpec);setMeasuredDimension(w,Math.round(w*(161f/384)));
+            int w=MeasureSpec.getSize(widthSpec);setMeasuredDimension(w,Math.round(w*((widget?165f:161f)/384)));
         }
         @Override protected void onDraw(Canvas c){
-            boolean animate=cat&&animated();
+            boolean animate=animated();
             long now=android.os.SystemClock.uptimeMillis(),sinceTap=now-touchedAt;
             drawScene(c,animate?now%840000:0,animate?sinceTap:-1,animator!=null&&animator.isRunning());
             if(animate&&isAttachedToWindow()&&isShown()&&getWindowVisibility()==VISIBLE&&getLocalVisibleRect(visible))
                 postInvalidateDelayed(sinceTap<1400?30:62);
         }
         void drawScene(Canvas c,long time,long tap,boolean walking){
+            drawScene(c,time,tap,walking,true);
+        }
+        void drawScene(Canvas c,long time,long tap,boolean walking,boolean includeActor){
             float factor=getWidth()/384f;c.save();c.scale(factor,factor);
             Path outline=new Path();float corner=22*getResources().getDisplayMetrics().density/factor;
             if(widget)corner=22;
             outline.addRoundRect(new RectF(0,0,384,widget?165:205),corner,corner,Path.Direction.CW);c.clipPath(outline);
-            if(widget)c.drawColor(0xfffff7d9);
+            if(widget)c.drawColor(cat?0xfffff7d9:0xffe1f3ff);
             picture(c,cat?sunny:city,0,0,384,155);
             long left=amount-expense;boolean over=left<0&&amount>0;
             String head=amount<=0?"월 예산 설정":over?"초과 금액":"남은 예산";
@@ -132,23 +148,28 @@ final class Art {
             else if(left<0)note="지출 내역을 확인해 보세요";
             else if(left==0)note="이번 달 예산을 모두 썼어요";
             else note="하루 "+won(left/days)+"씩 쓸 수 있어요";
-            if(widget&&masked){head="이번 달 예산";note="금액 숨김";}else if(widget&&amount==0)note="가계부에서 예산을 정하세요";
-            style(16.6f,true,cat?0xff564521:0xff304d66);
-            c.drawText(head,20,31,p);float labelEnd=p.measureText(head)+20;
-            p.setColorFilter(new PorterDuffColorFilter(p.getColor(),PorterDuff.Mode.SRC_IN));
-            picture(c,widget?ic_paw:ic_edit,labelEnd+5,16,17,17);p.setColorFilter(null);
-            style(12.5f,false,cat?0xff68522a:0xff365c7e);
-            if(p.measureText(note)>160&&left>0&&days>0)note="하루 "+won(left/days)+"씩";
-            float textWidth=fit(note,158,12.5f);
-            c.drawText(note,20,51,p);
-            float room=364-Math.max(20+textWidth,labelEnd+23)-13;
-            String n=widget&&masked?"••••••":fmt(amount==0?0:Math.abs(left));float s=39;
-            style(s,true,over&&!masked?RED:INK);
-            float measure=p.measureText(n)+.68f*p.measureText("원");
-            s=Math.min(s,(room-2)/measure*s);
-            float baseline=34.2f+.36f*s;p.setTextSize(.68f*s);
-            float edge=364-p.measureText("원");c.drawText("원",edge,baseline-.4f,p);
-            p.setTextSize(s);c.drawText(n,edge-2-p.measureText(n),baseline,p);
+            if(widget&&masked){
+                style(21,true,cat?0xff4e3920:0xff214766);
+                fit(cheer,337,21);mid(c,cheer,192,36);
+            }else{
+                if(widget&&amount==0)note="가계부에서 예산을 정하세요";
+                style(16.6f,true,cat?0xff564521:0xff304d66);
+                c.drawText(head,20,31,p);float labelEnd=p.measureText(head)+20;
+                p.setColorFilter(new PorterDuffColorFilter(p.getColor(),PorterDuff.Mode.SRC_IN));
+                picture(c,widget?(cat?ic_paw:ic_car):ic_edit,labelEnd+5,16,17,17);p.setColorFilter(null);
+                style(12.5f,false,cat?0xff68522a:0xff365c7e);
+                if(p.measureText(note)>160&&left>0&&days>0)note="하루 "+won(left/days)+"씩";
+                float textWidth=fit(note,158,12.5f);
+                c.drawText(note,20,51,p);
+                float room=364-Math.max(20+textWidth,labelEnd+23)-13;
+                String n=fmt(amount==0?0:Math.abs(left));float s=39;
+                style(s,true,over?RED:INK);
+                float measure=p.measureText(n)+.68f*p.measureText("원");
+                s=Math.min(s,(room-2)/measure*s);
+                float baseline=34.2f+.36f*s;p.setTextSize(.68f*s);
+                float edge=364-p.measureText("원");c.drawText("원",edge,baseline-.4f,p);
+                p.setTextSize(s);c.drawText(n,edge-2-p.measureText(n),baseline,p);
+            }
             float x=20+344*position,actor=actorX();
             if(actor<(cat?327:317))picture(c,cat?flag_cat:flag_car,354,122,18,32);
             round(c,19,150,346,12,6,WHITE);round(c,20,151,344,10,5,cat?0xfffffae9:0xffe8f6ff);
@@ -156,12 +177,10 @@ final class Art {
                 if(!over)p.setShader(new LinearGradient(20,151,Math.max(x,21),151,cat?0xffffb520:0xff448eff,cat?0xfffa920d:BLUE,Shader.TileMode.CLAMP));
                 round(c,20,151,Math.max(2,344*position),10,5,over?RED:cat?GOLD:BLUE);p.setShader(null);
             }
-            float lift=0;
-            if(cat)lift=kitten.draw(c,actor,time,tap,walking);
-            else picture(c,car_art,actor-47,96,94,60);
+            float lift=includeActor?actorArt.draw(c,actor,time,tap,walking):0;
             String pc=pct(expense,amount);
             String ds=historic||days==0?"기간 종료":days+"일 남음";
-            float y=cat?67-lift:80;
+            float y=65-lift;
             style(pc.length()>9?11.6f:13.3f,true,WHITE);
             float nw=Math.max(46,p.measureText(pc)+19);
             style(12.1f,true,WHITE);float dw=Math.max(74,p.measureText(ds)+22),w=nw+dw;

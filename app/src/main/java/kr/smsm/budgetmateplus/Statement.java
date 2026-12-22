@@ -14,7 +14,7 @@ final class Statement {
     final SheetReader sheet;
     int date,time,kind,value,credit,debit,name,alt,category,source,memo,currency,status,months,method,rate,first,advances;
     boolean card,own;
-    int payDay,closeDay,firstBill,cashOff,rateOff,cap;
+    int payDay,closeDay,firstBill,cashOff,rateOff,cap,budgetFlag;
     Statement(SheetReader sheet){this.sheet=sheet;}
     static int find(List<String> heads,String... names){
         for(String k:names){int i=heads.indexOf(k);if(i>=0)return i;}
@@ -35,7 +35,7 @@ final class Statement {
         time=find(h,"거래시간","거래시각","거래시분초","승인시간","승인시각","이용시간","사용시간","결제시간","시간","시각","time");
         kind=find(h,"입출금구분","입출구분","입출금","거래구분","거래유형","종류","구분","승인구분","이용구분","type");
         rate=find(h,"연이율","연간할부수수료율","연할부수수료율","연수수료율");
-        advances=find(h,"중도상환기록");
+        advances=find(h,"중도상환기록");budgetFlag=find(h,"예산반영");
         payDay=find(h,"카드결제일","결제일자매월");closeDay=find(h,"이용마감일");firstBill=find(h,"첫결제일");
         cashOff=find(h,"청구할인액","정액할인");rateOff=find(h,"청구할인율","정률할인");cap=find(h,"할인한도");
         first=find(h,"시작회차","기록시작회차");
@@ -143,7 +143,8 @@ final class Statement {
             if(own){
                 e.kind=Arrays.asList(KIND).indexOf(get(r,kind));if(e.kind<0)return null;
             }else if(refund)e.kind=REFUND;
-            else if(label.matches("입금.*|수입|급여|입|받기|credit|income|deposit"))e.kind=INCOME;
+            else if(label.matches("저축|적금|적금납입|저축이체"))e.kind=SAVING;
+            else if(label.matches("입금.*|수입|급여|월급|입|받기|credit|income|deposit"))e.kind=INCOME;
             else if(label.matches("이체제외|본인계좌이체|계좌간대체"))e.kind=MOVE;
             else if(label.matches("출금.*|지출|출|지급|보내기|송금|인출|withdrawal|expense|debit"))e.kind=SPEND;
             else if(card||label.contains("할부")||label.matches("승인|일시불|카드승인|할부|결제|체크승인"))e.kind=signed<0?REFUND:SPEND;
@@ -191,7 +192,12 @@ final class Statement {
         if(own&&!get(r,advances).isEmpty()){
             e.advances=Repayments.decode(get(r,advances));Repayments.schedule(e,1);
         }
-        if(e.kind==INCOME)e.category="수입";
+        if(e.kind==INCOME){
+            e.category=(get(r,category).matches("월급|급여")||label.matches("월급|급여"))?SALARY:"수입";
+            // Ordinary bank statements and previous backups default to income only.
+            e.addToBudget=e.canAdd()&&own&&"1".equals(get(r,budgetFlag));
+        }
+        else if(e.kind==SAVING)e.category="저축";
         else if(e.kind==MOVE)e.category="이체";
         else if(Arrays.asList(CATS).contains(get(r,category)))e.category=get(r,category);
         return e;

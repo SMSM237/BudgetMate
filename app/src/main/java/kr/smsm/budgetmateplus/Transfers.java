@@ -28,7 +28,7 @@ final class Transfers {
         return "";
     }
     static boolean compatible(Entry out,Entry in){
-        if(out.id<=0||in.id<=0||out.id==in.id||out.kind!=SPEND||in.kind!=INCOME||out.months!=1||Billing.active(out)||out.peer!=0||in.peer!=0||
+        if(out.id<=0||in.id<=0||out.id==in.id||out.kind!=SPEND||in.kind!=INCOME||in.salary()||out.months!=1||Billing.active(out)||out.peer!=0||in.peer!=0||
                 out.amount!=in.amount||Math.abs(out.at-in.at)>GAP||out.time().equals(java.time.LocalTime.MIDNIGHT)||
                 in.time().equals(java.time.LocalTime.MIDNIGHT))return false;
         if(LocalAI.norm(out.name+in.name).matches(".*(카드대금|카드결제|체크승인|이자수익|월급|급여|카드값|캐시백|자동납부).*"))return false;
@@ -66,16 +66,21 @@ final class Transfers {
         List<Pair> suggestions=a.db.candidates(a.period);
         LinearLayout c=a.card(a.first);a.heading(c,a.period.title(),null);a.space(c,8);
         a.message(c,"서로 다른 은행에서 2분 안에 같은 금액이 나가고 들어온 거래가 한 쌍일 때만 제안해요. 직접 확인하기 전에는 합계가 바뀌지 않아요.");
-        a.space(c,9);a.message(c,"두 거래가 모두 내 계좌라면 이체로 묶으세요. 입금과 출금 모두 합계에서 빠지고, 내역에서 눌러 되돌릴 수 있어요.");
+        a.space(c,9);a.message(c,"내 계좌 이체는 수입과 지출에서 빠져요. 저축으로 묶으면 입금일에 한 번만 저축으로 기록해요.");
         if(suggestions.isEmpty()){
             a.space(c,13);a.full(c,a.text("확인할 이체 후보가 없어요.",14,INK,true));
-            a.space(c,7);a.message(c,"같은 은행이거나 한쪽 기록만 있으면 거래 수정에서 ‘이체·제외’를 선택하세요.");
+            a.space(c,7);a.message(c,"같은 은행이거나 한쪽 기록만 있으면 거래 수정에서 ‘이체’나 ‘저축’을 선택하세요. 저축은 한 건에만 지정하세요.");
         }
         for(int i=0;i<Math.min(a.pageSize,suggestions.size());i++){
             Pair pair=suggestions.get(i);LinearLayout box=a.card(a.second);
             a.heading(box,won(pair.debit.amount),null);
             a.space(box,5);row(a,box,pair.debit,"출금");a.line(box);row(a,box,pair.credit,"입금");
             a.space(box,10);a.full(box,a.button("내 계좌 이체로 묶기",false,()->change(a,pair,true)));
+            a.space(box,7);a.full(box,a.button("저축으로 묶기",true,()->{
+                boolean saved=a.db.pair(pair,true,true);
+                a.toast(saved?"입금 한 건만 저축에 반영했어요.":"거래가 변경됐어요. 다시 확인해 주세요.");
+                BudgetWidget.refresh(a);a.show();
+            }));
             a.space(box,7);a.full(box,a.button("서로 다른 거래",true,()->change(a,pair,false)));
         }
         if(suggestions.size()>a.pageSize)a.full(a.second,a.button("더 보기",true,()->{a.pageSize+=50;a.show();}));
@@ -92,7 +97,10 @@ final class Transfers {
         BudgetWidget.refresh(a);a.show();
     }
     static void linked(MainActivity a,Entry e){
-        new AlertDialog.Builder(a).setTitle("내 계좌 이체").setMessage(e.source+"  ·  "+won(e.amount)+"\n두 거래를 합계에서 제외하고 있어요. 연결을 해제하면 원래 입금과 출금으로 돌아가요.")
+        Entry peer=a.db.find(e.peer);
+        boolean saving=e.kind==SAVING||peer!=null&&peer.kind==SAVING;
+        new AlertDialog.Builder(a).setTitle(saving?"저축 이체":"내 계좌 이체").setMessage(e.source+"  ·  "+won(e.amount)+"\n"+
+            (saving?"입금 한 건만 저축에 반영했어요.":"두 거래를 합계에서 제외하고 있어요.")+" 연결을 해제하면 원래 입금과 출금으로 돌아가요.")
             .setPositiveButton("이체 해제",(d,i)->{a.db.unlink(e.id);BudgetWidget.refresh(a);a.show();}).setNegativeButton("닫기",null).show();
     }
 }

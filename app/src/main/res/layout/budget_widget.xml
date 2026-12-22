@@ -4,5 +4,5 @@
     <ImageView android:id="@+id/widget_card"
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:scaleType="fitCenter" android:contentDescription="예산메이트 열기"
-        android:src="@drawable/sunny"/>
+        android:src="@drawable/widget_sample"/>
 </FrameLayout>

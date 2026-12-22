@@ -109,7 +109,10 @@ final class Installments {
         List<Entry> refunds=new ArrayList<>();
         for(Entry e:originals){
             if(e.peer>0){
-                if(span.has(e.date())){Entry moved=new Entry(e);moved.kind=MOVE;moved.category="내 계좌 이체";result.add(moved);}
+                if(span.has(e.date())){
+                    Entry moved=new Entry(e);moved.kind=e.exportKind();
+                    moved.category=moved.kind==SAVING?"저축":"내 계좌 이체";result.add(moved);
+                }
                 continue;
             }
             if(e.kind==SPEND&&(e.months>1||e.months==1&&Billing.active(e))){

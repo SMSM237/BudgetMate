@@ -6,8 +6,9 @@ import java.util.*;
 import java.text.*;
 
 final class Ledger {
-    static final int SPEND=0, INCOME=1, MOVE=2, REFUND=3, HOLD=4;
-    static final String[] KIND={"지출","수입","이체·제외","환불","중복 의심"};
+    static final int SPEND=0, INCOME=1, MOVE=2, REFUND=3, HOLD=4, SAVING=5;
+    static final String[] KIND={"지출","수입","이체·제외","환불","중복 의심","저축"};
+    static final String SALARY="월급";
     static final String UN="미분류";
     static final String[] CATS={"식비","쇼핑","교통","생활","카페","주거·통신","건강","문화·여가","반려동물","교육","여행","경조사","기타",UN};
     static final long MAX=999999999999L;
@@ -21,14 +22,14 @@ final class Ledger {
         int kind,months=1,part,first=1,rate;
         long principal,approval,fee,peer;
         String name="",source="",category=UN,memo="",pkg="",signature="";
-        boolean confirmed,autoCategory,keepBilling,includesFirst;
+        boolean confirmed,autoCategory,keepBilling,includesFirst,addToBudget;
         int payDay,closeDay,discountType;
         long firstBill,discountValue,discountCap,appliedDiscount,paidParts;
         List<Repayments.Advance> advances=Collections.emptyList();
         long remaining,reversalOf;
         Entry(){at=System.currentTimeMillis();}
         Entry(Entry e){id=e.id; at=e.at; amount=e.amount; kind=e.kind; name=e.name; source=e.source;
-            category=e.category;memo=e.memo;pkg=e.pkg;signature=e.signature;confirmed=e.confirmed;autoCategory=e.autoCategory;advances=e.advances;remaining=e.remaining;
+            category=e.category;memo=e.memo;pkg=e.pkg;signature=e.signature;confirmed=e.confirmed;addToBudget=e.addToBudget;autoCategory=e.autoCategory;advances=e.advances;remaining=e.remaining;
             payDay=e.payDay;closeDay=e.closeDay;firstBill=e.firstBill;discountType=e.discountType;
             discountValue=e.discountValue;discountCap=e.discountCap;appliedDiscount=e.appliedDiscount;keepBilling=e.keepBilling;paidParts=e.paidParts;includesFirst=e.includesFirst;
             months=e.months;first=e.first;rate=e.rate;fee=e.fee;peer=e.peer;part=e.part;principal=e.principal;approval=e.approval;}
@@ -43,10 +44,19 @@ final class Ledger {
         LocalDate date(){return dateOf(at);}
         LocalTime time(){return instant(at).toLocalTime();}
         long spend(){return kind==SPEND?(part==0?Installments.charge(this,first-1)-(months>0?Billing.discount(this):0):amount):kind==REFUND?-amount:0;}
+        boolean salary(){return kind==INCOME&&SALARY.equals(category);}
+        boolean canAdd(){return kind==INCOME&&peer<=0&&!salary();}
+        boolean budgetIncome(){return canAdd()&&addToBudget;}
+        int exportKind(){return peer>0&&kind!=SAVING?MOVE:kind;}
+        void setIncomeType(int type){
+            kind=type==2?SAVING:INCOME;
+            category=type==1?SALARY:KIND[kind];
+            if(!canAdd())addToBudget=false;
+        }
         boolean pending(){return kind==HOLD||kind==SPEND&&(months==0||UN.equals(category));}
         boolean excluded(){return kind==MOVE||kind==HOLD||kind==SPEND&&months==0;}
-        String label(){return part==Billing.CREDIT?"청구할인":kind==SPEND?category:KIND[kind];}
-        String signed(){return (kind==INCOME||kind==REFUND?"+":excluded()?"":"−")+won(amount);}
+        String label(){return part==Billing.CREDIT?"청구할인":kind==SPEND||salary()?category:KIND[kind];}
+        String signed(){return (kind==INCOME||kind==REFUND?"+":excluded()||kind==SAVING?"":"−")+won(amount);}
     }
     static ZonedDateTime instant(long ms){return Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault());}
     static LocalDate dateOf(long ms){return instant(ms).toLocalDate();}
@@ -96,20 +106,42 @@ final class Ledger {
     }
     static Span day(LocalDate now){return new Span(now,now.plusDays(1));}
     static class Summary {
-        long spent, income;
-        int count,pending;
+        long spent,income,extra,upcoming,salary,savings;
+        int count,pending,extraCount;
         final Map<String,Long> totals=new HashMap<>();
         final List<Entry> items;
-        Summary(List<Entry> entries){
+        Summary(List<Entry> entries){this(entries,LocalDate.now());}
+        Summary(List<Entry> entries,LocalDate today){
             items=entries;
             for(Entry e:entries){
-                if(e.kind==INCOME)income+=e.amount;
+                if(e.kind==SAVING)savings+=e.amount;
+                if(e.kind==INCOME&&e.peer<=0){
+                    if(e.salary())salary+=e.amount;
+                    income+=e.amount;
+                    if(e.budgetIncome()){
+                        if(e.date().isAfter(today))upcoming+=e.amount;
+                        else{extra+=e.amount;extraCount++;}
+                    }
+                }
                 if((e.kind==SPEND||e.kind==REFUND)&&!e.excluded()){
                     spent+=e.spend();count++;
                     totals.put(e.category,totals.getOrDefault(e.category,0L)+e.spend());
                 }
                 if(e.pending())pending++;
             }
+        }
+        // Only the base is carried to the next period. Compute the rest from the
+        // selected transactions every time, so edits and deletions are reversible.
+        long budget(long base){return base+extra;}
+        long remaining(long base){return budget(base)-usage();}
+        String wageShare(long value){
+            if(salary<=0)return "—";
+            if(value<=0)return "0%";
+            double rate=value*100d/salary;
+            if(rate<.1)return "<0.1%";
+            if(rate<100&&rate>=99.95)return "99.9%";
+            if(rate>100&&rate<100.05)return ">100%";
+            return String.format(Locale.US,"%,.1f",rate).replaceFirst("[.]0$","")+"%";
         }
         long usage(){return Math.max(0,spent);}
         List<String> categories(){

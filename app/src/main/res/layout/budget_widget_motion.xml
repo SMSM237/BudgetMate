@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_card"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitCenter" android:contentDescription="예산메이트 열기"
+        android:src="@drawable/widget_sample"/>
+    <ViewFlipper android:id="@+id/widget_motion"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:flipInterval="150" android:autoStart="true"
+        android:clickable="false" android:focusable="false"
+        android:importantForAccessibility="noHideDescendants">
+        <ImageView android:id="@+id/pose_0" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_1" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_2" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_3" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_4" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_5" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_6" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_7" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_8" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_9" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_10" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_11" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_12" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_13" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_14" style="@style/ActorFrame"/>
+        <ImageView android:id="@+id/pose_15" style="@style/ActorFrame"/>
+    </ViewFlipper>
+</FrameLayout>

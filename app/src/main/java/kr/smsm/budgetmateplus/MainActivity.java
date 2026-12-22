@@ -175,7 +175,7 @@ public class MainActivity extends BaseScreen {
             space(bar,9);TextView info=flex(bar,one(period.title(),11.7f,MUTE,true));press(info,this::chooseMonth);
         }else gap();
         action(bar,ic_circleplus,"거래 추가",()->begin(null));action(bar,ic_gear,"설정",()->go("settings"));
-        Summary s=new Summary(db.list(period));
+        Summary s=new Summary(db.list(period),today);
         heroCard(first,period,limit,s,true);
         if(wide)categories(first,s,period,true);
         if(start!=1&&(widthDp()<380||period.from.getYear()!=today.getYear())){
@@ -189,12 +189,13 @@ public class MainActivity extends BaseScreen {
         recent(second,s);
         if(!wide&&s.count>0)categories(first,s,period,true);
     }
-    Hero heroCard(LinearLayout p,Span span,long budget,Summary s,boolean details){
+    Hero heroCard(LinearLayout p,Span span,long base,Summary s,boolean details){
+        long budget=s.budget(base);
         LinearLayout card=card(p,0);card.setBackground(shape(WHITE,22,LINE));
         Hero h=full(card,new Hero(this,warm));
         h.bind(budget,s.usage(),span.left(today),span.to.compareTo(today)<=0);
         if(details){
-            h.motion=!warm||pref.getBoolean("motion",true);
+            h.motion=pref.getBoolean(warm?"motion":"carMotion",true);
             String key=span.monthKey();
             if(previousKey.equals(key)&&Math.abs(previousHome-h.position)>.00001f)h.moveFrom(previousHome);
             previousKey=key;previousHome=budget<=0?0:Math.min(1f,(float)s.usage()/budget);
@@ -207,6 +208,7 @@ public class MainActivity extends BaseScreen {
         add(values,u,0,34,1);
         TextView target=scale(one(budget>0?"예산 "+won(budget):"예산 설정",13,SUB,false),10,13);
         target.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);add(values,target,0,34,1);
+        h.budgetLabel=target;
         if(details){press(u,()->openStats(2));press(target,this::openBudget);}
         if(details){
             line(bottom);
@@ -224,6 +226,8 @@ public class MainActivity extends BaseScreen {
                 add(box,scale(center(won(nums[i]),16,i==2?GREEN:INK,true),9,16),MATCH_PARENT,25,0);
                 press(box,()->{if(n==2)group("수입 내역",span,"",INCOME,false);else openStats(n);});
             }
+            LinearLayout link=full(card,col());pad(link,16,0);
+            IncomeBudget.link(this,link,span,s);
         }else space(bottom,4);
 
         card.setForeground(shape(Color.TRANSPARENT,22,0x30313943));
@@ -266,14 +270,19 @@ public class MainActivity extends BaseScreen {
         flex(h,one((d.equals(today)?"오늘  ·  ":d.equals(today.minusDays(1))?"어제  ·  ":"")+d.format(DATES.day),12.7f,MUTE,true));
         if(spend!=0)fit(h,one("지출 "+won(spend),12.3f,MUTE,false));
     }
-    void transaction(LinearLayout parent,Entry e,boolean date){
+    void transaction(LinearLayout parent,Entry e,boolean date){transaction(parent,e,date,false);}
+    void transaction(LinearLayout parent,Entry e,boolean date,boolean choose){
         LinearLayout r=full(parent,row());r.setMinimumHeight(dp(52));
         int ci=catIndex(e.category);
-        int color=e.kind==INCOME?GREEN:e.excluded()?0xff7c8799:ci==0?0xffd46c32:ci==4?0xff925930:ci==1||ci==13?0xff00926e:PAL[ci];
-        int pic=e.kind==INCOME?ic_in:e.kind==MOVE?ic_swap:e.kind==HOLD?ic_credit:ICON[ci];
+        int color=e.kind==SAVING?BLUE:e.kind==INCOME?GREEN:e.excluded()?0xff7c8799:ci==0?0xffd46c32:ci==4?0xff925930:ci==1||ci==13?0xff00926e:PAL[ci];
+        int pic=e.kind==SAVING?ic_wallet:e.kind==INCOME?ic_in:e.kind==MOVE?ic_swap:e.kind==HOLD?ic_credit:ICON[ci];
         emblem(r,pic,color,tint(color,.13f),35);space(r,10);
         LinearLayout detail=flex(r,col());LinearLayout caption=full(detail,row());
         TextView name=flex(caption,one(e.name,15.3f,INK,true));
+        if(e.salary()||e.budgetIncome()&&!choose){
+            TextView badge=fit(caption,chip(e.salary()?SALARY:e.date().isAfter(today)?"반영 예정":"예산 반영",GREEN,0xffe8f7f1));
+            badge.setTextSize(10.3f);pad(badge,6,2);
+        }
         if(e.pending()||e.kind==MOVE){
             String tag=e.peer>0?"내 이체":e.kind==HOLD?"중복 의심":e.kind==MOVE?"집계 제외":e.months==0?"개월 확인":"분류 필요";
             TextView t=fit(caption,chip(tag,e.kind==MOVE?SUB:0xff9a560d,e.kind==MOVE?FAINT:0xfffff0d2));t.setTextSize(10.3f);pad(t,6,2);
@@ -281,13 +290,14 @@ public class MainActivity extends BaseScreen {
         String timing=e.includesFirst?"1회차 포함 중도상환":e.part==Repayments.EARLY?(e.paidParts!=0?Repayments.parts(e.paidParts)+" 상환":e.remaining==0?"전액 중도상환":"일부 중도상환"):
             e.part>0?"할부 "+e.part+"/"+e.months+"회"+(e.rate>0?" (추정)":""):e.part==-1?"할부·청구 취소":Billing.description(e);
         if(e.part==Repayments.EARLY&&e.date().isAfter(today))timing="상환 예정"+(e.includesFirst?" · 1회차 포함":e.paidParts==0?"":" · "+Repayments.parts(e.paidParts));
-        space(detail,2);full(detail,one((timing.isEmpty()?"":timing+" · ")+(e.pending()||e.kind==MOVE?"":e.label()+"  ·  ")+e.source,12.1f,e.part!=0?GREEN:MUTE,false));
+        space(detail,2);full(detail,one((timing.isEmpty()?"":timing+" · ")+(e.pending()||e.kind==MOVE?"":e.salary()?"수입  ·  ":e.label()+"  ·  ")+e.source,12.1f,e.part!=0?GREEN:MUTE,false));
         if(e.appliedDiscount>0&&(e.part>0||e.includesFirst))full(detail,one("청구할인 −"+won(e.appliedDiscount),12,GREEN,true));
         if(e.part==Billing.BILL&&e.appliedDiscount>0)full(detail,one("승인 "+won(e.principal)+"  ·  "+md(dateOf(e.approval)),11.5f,SUB,false));
         space(r,6);LinearLayout right=fit(r,col());right.setGravity(Gravity.RIGHT);
-        TextView a=fit(right,one(e.signed(),15.2f,e.excluded()?MUTE:e.kind==SPEND?INK:GREEN,true));
+        TextView a=fit(right,one(e.signed(),15.2f,e.excluded()?MUTE:e.kind==SAVING?BLUE:e.kind==SPEND?INK:GREEN,true));
         if(e.amount>99999999)a.setTextSize(12);
         space(right,2);fit(right,one(e.part==Repayments.EARLY?md(e.date()):(date?md(e.date())+"  ":"")+e.time().format(DATES.time),11.7f,MUTE,false));
+        if(choose)IncomeBudget.quick(this,r,e);
         press(r,()->begin(e));
     }
     void categories(LinearLayout p,Summary s,Span span,boolean mini){
@@ -329,22 +339,34 @@ public class MainActivity extends BaseScreen {
         LinearLayout filters=card(first);
         LinearLayout title=heading(filters,span.title(),group?null:this::chooseMonth);
         if(!group){
-            space(filters,10);segment(filters,new String[]{"전체","지출","수입","제외"},kindFilter+1,i->{kindFilter=i-1;pageSize=55;show();});
+            List<Integer> kinds=Arrays.asList(-1,SPEND,INCOME,SAVING,MOVE);
+            space(filters,10);segment(filters,new String[]{"전체","지출","수입","저축","제외"},kinds.indexOf(kindFilter),i->{kindFilter=kinds.get(i);pageSize=55;show();});
         }
         int activeKind=group?groupKind:kindFilter;
         ArrayList<Entry> matches=new ArrayList<>();
         boolean imported=false;
-        for(Entry e:db.list(span)){
+        List<Entry> all=db.list(span);
+        for(Entry e:all){
             if(ImportCategories.file(e)&&e.part!=Repayments.EARLY&&span.has(e.original().date()))imported=true;
             if(group&&onlyPending&&!e.pending())continue;
             if(group&&!filter.isEmpty()&&!filter.equals(e.category))continue;
             if(activeKind>=0&&e.kind!=activeKind&&!(activeKind==SPEND&&e.kind==REFUND)&&!(activeKind==MOVE&&e.kind==HOLD))continue;
             matches.add(e);
         }
-        Summary s=new Summary(matches);
-        if(wide){
+        Summary s=new Summary(matches,today);
+        if(group&&activeKind==INCOME&&SALARY.equals(filter)){
+            space(filters,9);meta(filters,"월급 "+matches.size()+"건",won(s.salary),GREEN);
+            message(filters,"월급은 저축률과 소비율 계산에만 쓰고 월 예산에는 더하지 않아요.");
+        }else if(activeKind==INCOME){
+            space(filters,9);meta(filters,"수입 합계",won(s.income),GREEN);
+            IncomeBudget.summary(this,filters,span,s);
+        }else if(activeKind==SAVING){
+            space(filters,8);meta(filters,"저축 "+matches.size()+"건",won(s.savings),BLUE);
+            message(filters,"저축은 소비와 수입에서 제외해요.");
+        }else if(wide){
             space(filters,16);meta(filters,"기간 지출",won(s.spent),INK);meta(filters,"기간 수입",won(s.income),GREEN);
             if(s.pending>0)meta(filters,"확인 대기",s.pending+"건",0xffb46912);
+            if(s.savings>0)meta(filters,"기간 저축",won(s.savings),BLUE);
             if(!group)categories(first,s,span,false);
         }else{space(filters,10);full(filters,one(matches.size()+"건  ·  지출 "+won(s.spent)+"  ·  수입 "+won(s.income),12.5f,SUB,true));}
         if(imported&&(!group||onlyPending)){
@@ -354,7 +376,7 @@ public class MainActivity extends BaseScreen {
             TextView again=fit(tools,chip("분류 새로고침",primary,pale));
             again.setMinHeight(dp(38));press(again,()->refreshCategories(span));
         }
-        listInto(second,matches);
+        listInto(second,matches,activeKind==INCOME);
     }
     void refreshCategories(Span span){
         Map<Long,String> changed=ImportCategories.changes(db.raw(span),db.labels(),null);
@@ -365,7 +387,8 @@ public class MainActivity extends BaseScreen {
                 int n=db.refreshImported(span,null);show();BudgetWidget.refresh(this);toast(n+"건의 분류를 갱신했어요.");
             }).show();
     }
-    void listInto(LinearLayout into,List<Entry> items){
+    void listInto(LinearLayout into,List<Entry> items){listInto(into,items,false);}
+    void listInto(LinearLayout into,List<Entry> items,boolean choose){
         LinearLayout c=card(into,15);
         if(items.isEmpty()){message(c,"해당하는 거래가 없어요.");return;}
         Map<LocalDate,Long> byDay=new HashMap<>();
@@ -376,7 +399,7 @@ public class MainActivity extends BaseScreen {
             if(!e.date().equals(prev)){
                 if(prev!=null){space(c,5);line(c);space(c,4);}dateLabel(c,e.date(),byDay.getOrDefault(e.date(),0L));prev=e.date();
             }
-            transaction(c,e,false);
+            transaction(c,e,false,choose);
         }
         if(items.size()>pageSize){
             space(c,8);full(c,button("더 보기  ·  "+(items.size()-pageSize)+"건 남음",true,()->{
@@ -418,6 +441,7 @@ public class MainActivity extends BaseScreen {
         if(bars[peak]>0){
             space(c,10);line(c);space(c,7);meta(c,"가장 큰 지출  ·  "+(mode==0?peak*4+"~"+(peak+1)*4+"시":md(span.from.plusDays(peak))),won(bars[peak]),INK);
         }
+        if(mode==2)IncomeBudget.analysis(this,second,span,s);
         categories(second,s,span,false);
         full(second,button("기간 내 지출 내역",true,()->group("지출 내역",span,"",SPEND,false)));
     }
@@ -438,7 +462,7 @@ public class MainActivity extends BaseScreen {
         layout("AI 검색",false,3);gap();icon(bar,ic_lock,17,MUTE);space(bar,3);fit(bar,one("이 기기에서만 처리",12,MUTE,false));space(bar,10);
         LinearLayout c=card(first);
         if(wide||search.isEmpty()){
-            icon(c,warm?cat_0:car_art,65,0);
+            add(c,Companion.icon(this,warm),82,65,0);
             full(c,text("어떤 내역을 찾으세요?",21,INK,true));space(c,7);
             message(c,"기간과 금액, 무엇을 샀는지 함께 적어 보세요.");space(c,15);
         }
@@ -510,8 +534,10 @@ public class MainActivity extends BaseScreen {
         long sum=0;for(Entry t:hits)sum+=t.amount;
         if(!q.pending&&(q.kind==SPEND||q.kind==-1&&s.count>0))sum=s.spent;
         if(q.kind==-1&&s.count==0&&s.income>0&&!q.pending)sum=s.income;
-        if(q.kind==-1&&s.income>0&&s.count>0){
-            meta(answer,"지출",won(s.spent),INK);meta(answer,"수입",won(s.income),GREEN);
+        if(q.kind==-1&&(s.income>0&&s.count>0||s.savings>0&&(s.income>0||s.count>0))){
+            if(s.count>0)meta(answer,"지출",won(s.spent),INK);
+            if(s.income>0)meta(answer,"수입",won(s.income),GREEN);
+            if(s.savings>0)meta(answer,"저축",won(s.savings),BLUE);
         }else full(answer,one(won(sum),29,INK,true));
         space(answer,6);message(answer,hits.size()+"건을 찾았어요."+(q.pending?"  ·  거래를 눌러 분류해 주세요.":""));
         if(q.semantic){
@@ -578,14 +604,14 @@ public class MainActivity extends BaseScreen {
         entry=empty||budgetDraft==0?"":String.valueOf(budgetDraft);caret=entry.length();go("pad");
     }
     void budget(){
-        layout("예산 설정",true,-1);Summary s=new Summary(db.list(period));
+        layout("예산 설정",true,-1);Summary s=new Summary(db.list(period),today);
         Hero preview=wide?heroCard(first,period,budgetDraft,s,false):null;
         if(wide){
             LinearLayout info=card(first);heading(info,"예산 기간",null);space(info,20);full(info,text(period.title(),22,INK,true));
             space(info,11);message(info,period.has(today)?"오늘 포함 "+period.left(today)+"일 남음":"선택한 예산 기간");space(info,12);
             full(info,button("월 시작일 변경",true,this::startPicker));
         }
-        LinearLayout c=card(second);LinearLayout head=heading(c,"월 예산",null);
+        LinearLayout c=card(second);LinearLayout head=heading(c,"기본 월 예산",null);
         TextView fresh=fit(head,one("처음부터 입력",13.2f,SUB,true));fresh.setMinHeight(dp(40));press(fresh,()->openPad(true));
         space(c,6);
         LinearLayout money=full(c,row());money.setBackground(shape(0xfffffaec,14,0xffefdcad));pad(money,11,5);
@@ -600,6 +626,7 @@ public class MainActivity extends BaseScreen {
         seek.setThumb(thumb);seek.setThumbOffset(dp(12));pad(seek,13,0);add(c,seek,MATCH_PARENT,48,0);
         LinearLayout quick=full(c,row());space(c,17);line(c);
         setting(c,ic_cal,"월 시작일","매월 "+start+"일  ·  "+period.title(),this::startPicker);
+        IncomeBudget.link(this,c,period,s);
         meta(c,"누적 지출",won(s.spent),INK);
         LinearLayout remainder=full(c,col());space(c,13);TextView save=full(c,button("예산 저장",false,()->{
             if(budgetDraft<=0){toast("0원보다 큰 예산을 입력해 주세요.");return;}
@@ -609,10 +636,12 @@ public class MainActivity extends BaseScreen {
             if(budgetDraft>sliderMax)sliderMax=((budgetDraft+999999)/1000000)*1000000;
             digits.setText(won(budgetDraft));seek.setMax((int)(sliderMax/100000));
             seek.setProgress((int)Math.round(budgetDraft/100000d));max.setText("최대 "+fmt(sliderMax/10000)+"만 원");
-            long available=budgetDraft-s.usage();
-            remainder.removeAllViews();meta(remainder,available<0?"초과 금액":"남은 예산",won(Math.abs(available)),available<0?RED:INK);
+            long available=s.remaining(budgetDraft);
+            remainder.removeAllViews();
+            if(s.extra>0)meta(remainder,"총 예산",won(s.budget(budgetDraft)),INK);
+            meta(remainder,available<0?"초과 금액":"남은 예산",won(Math.abs(available)),available<0?RED:INK);
             if(period.has(today))meta(remainder,"오늘 포함 "+period.left(today)+"일","하루 "+won(Math.max(0,available)/period.left(today)),GREEN);
-            if(preview!=null)preview.bind(budgetDraft,s.usage(),period.left(today),!period.has(today));
+            if(preview!=null)preview.bind(s.budget(budgetDraft),s.usage(),period.left(today),!period.has(today));
             save.setEnabled(budgetDraft>0);save.setAlpha(budgetDraft>0?1:.45f);
         };
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -624,10 +653,10 @@ public class MainActivity extends BaseScreen {
             if(j!=5)space(quick,7);TextView b=button("+"+j+"만 원",true,()->{budgetDraft=Math.min(MAX,budgetDraft+j*10000L);update.run();});
             pad(b,2,0);b.setBackground(shape(pale,13,warm?0xffffda79:0xffbed6fa));add(quick,b,0,46,1);
         }
-        update.run();space(second,5);message(second,"저장한 금액은 다음 달에도 이어집니다. 예산을 바꾸면 해당 기간부터 적용돼요.");
+        update.run();space(second,5);message(second,"기본 월 예산만 다음 달에 이어져요. 선택한 수입은 입금일이 속한 기간에만 더해요.");
     }
     void keypad(){
-        layout("월 예산 입력",true,-1);Summary spent=new Summary(db.list(period));
+        layout("월 예산 입력",true,-1);Summary spent=new Summary(db.list(period),today);
         Hero preview=wide?heroCard(first,period,Ledger.digits(entry),spent,false):null;
         LinearLayout c=card(second);LinearLayout top=heading(c,"금액 입력",null);
         TextView clear=fit(top,one("전체 지우기",13.2f,SUB,true));clear.setMinHeight(dp(40));
@@ -651,7 +680,7 @@ public class MainActivity extends BaseScreen {
             value.setText(formatted);
             int x=0;for(int idx=0;x<formatted.length()&&idx<caret;x++)if(formatted.charAt(x)!=',')idx++;
             value.requestFocus();value.setSelection(Math.min(value.length(),x));
-            if(preview!=null)preview.bind(n,spent.usage(),period.left(today),!period.has(today));
+            if(preview!=null)preview.bind(spent.budget(n),spent.usage(),period.left(today),!period.has(today));
             done.setEnabled(n>0);done.setAlpha(n>0?1:.45f);
         };
         press(clear,()->{entry="";caret=0;draw.run();});
@@ -698,7 +727,7 @@ public class MainActivity extends BaseScreen {
     void startPage(){
         layout("월 시작일",true,-1);Span span=cycle(today,dayDraft);
         if(wide){
-            heroCard(first,span,limit,new Summary(db.list(span)),false);
+            heroCard(first,span,db.limit(current),new Summary(db.list(span),today),false);
             LinearLayout desc=card(first);heading(desc,"예산 기간",null);space(desc,15);full(desc,text(span.title(),23,INK,true));
             space(desc,10);message(desc,"오늘 포함 "+span.left(today)+"일 남음");
         }
@@ -730,6 +759,13 @@ public class MainActivity extends BaseScreen {
             edit.source="직접 입력";
             if(!period.has(today))edit.at=period.from.atTime(LocalTime.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
         }
+        if(original==null&&(page.equals("group")||page.equals("list"))){
+            int filterKind=page.equals("group")?groupKind:kindFilter;
+            if(filterKind==SAVING)edit.setIncomeType(2);
+            if(filterKind==INCOME)edit.setIncomeType(page.equals("group")&&SALARY.equals(filter)?1:0);
+            if(page.equals("group")&&focusSpan.days()>0&&!focusSpan.has(edit.date()))
+                edit.at=focusSpan.from.atTime(edit.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        }
         learn=false;pickedCategory=false;applyImported=true;automatic=original==null||UN.equals(edit.category)&&!edit.confirmed;go("edit");
     }
     void caption(LinearLayout box,String s){
@@ -750,9 +786,14 @@ public class MainActivity extends BaseScreen {
         if(edit.kind==HOLD){
             message(c,"다른 앱에서 같은 금액이 들어와 합계에서 제외했어요. 별도 거래라면 아래에서 종류를 선택해 주세요.");space(c,10);
         }
-        segment(c,new String[]{"지출","수입","이체·제외","환불"},edit.kind,i->{
+        List<Integer> types=Arrays.asList(SPEND,INCOME,SAVING,MOVE,REFUND);
+        segment(c,new String[]{"지출","수입","저축","이체","환불"},types.indexOf(edit.kind),index->{
+            int i=types.get(index);
             if(!edit.advances.isEmpty()&&i!=SPEND){toast("중도상환 기록을 먼저 되돌려 주세요.");return;}
             if(edit.kind==HOLD&&edit.memo.startsWith("중복 가능성"))edit.memo="";
+            if(edit.kind!=i)edit.addToBudget=false;
+            if(i==INCOME&&edit.kind!=INCOME)edit.category=KIND[INCOME];
+            if(i==SAVING)edit.category=KIND[SAVING];
             edit.kind=i;if((i==SPEND||i==REFUND)&&!Arrays.asList(CATS).contains(edit.category)){edit.category=UN;automatic=true;}
             show();
         });
@@ -762,8 +803,12 @@ public class MainActivity extends BaseScreen {
         TextView formatted=full(c,one(won(edit.amount),13,SUB,true));formatted.setGravity(Gravity.END);
         watch(amount,v->{edit.amount=Ledger.digits(v);formatted.setText(won(edit.amount));});
         if(edit.kind==SPEND)PaymentEditor.control(this,c,edit,amount);
-        caption(c,edit.kind==INCOME?"입금처":"사용처");
-        EditText title=full(c,field(edit.name,"가게 이름 또는 사용처",false));
+        if(edit.kind==INCOME)IncomeBudget.editor(this,c,amount);
+        if(edit.kind==SAVING){
+            space(c,8);message(c,"월 예산을 차감하지 않고 저축률에 반영해요. 같은 이체의 입금과 출금은 한 건만 저축으로 기록하세요.");
+        }
+        caption(c,edit.kind==INCOME?"입금처":edit.kind==SAVING?"저축 항목":"사용처");
+        EditText title=full(c,field(edit.name,edit.kind==INCOME?"입금처 또는 회사명":edit.kind==SAVING?"예) 여행 적금":"가게 이름 또는 사용처",false));
         caption(c,"결제 수단 · 출처");
         EditText src=full(c,field(edit.source,"현금, 카드 또는 은행",false));watch(src,v->edit.source=v);
         if(edit.kind==SPEND){
@@ -860,13 +905,13 @@ public class MainActivity extends BaseScreen {
             if(edit.amount<=0){toast("금액을 확인해 주세요.");focus(amount);return;}
             if(edit.kind==SPEND&&edit.months==0){PaymentEditor.pick(this,edit,this::show);return;}
             if(edit.kind==SPEND&&edit.amount<edit.months){toast("총 결제 금액이 개월 수보다 작아요.");return;}
-            if(edit.name.trim().isEmpty()){toast("사용처를 적어 주세요.");focus(title);return;}
+            if(edit.name.trim().isEmpty()){toast(edit.kind==INCOME?"입금처를 적어 주세요.":edit.kind==SAVING?"저축 항목을 적어 주세요.":"사용처를 적어 주세요.");focus(title);return;}
             if(edit.kind==SPEND&&!Billing.problem(edit).isEmpty()){toast(Billing.problem(edit));return;}
             if(edit.kind!=SPEND)Billing.clear(edit);
             if(edit.source.trim().isEmpty())edit.source="직접 입력";
             edit.name=edit.name.trim();edit.source=edit.source.trim();edit.memo=edit.memo.trim();
             if(edit.kind!=SPEND&&edit.kind!=HOLD)edit.months=1;
-            if(edit.kind==INCOME||edit.kind==MOVE)edit.category=KIND[edit.kind];
+            if(edit.kind==INCOME&&!edit.salary()||edit.kind==MOVE||edit.kind==SAVING)edit.category=KIND[edit.kind];
             edit.confirmed=true;edit.autoCategory=false;
             boolean propagate=applyImported&&pickedCategory&&!UN.equals(edit.category)&&!ImportCategories.key(edit).isEmpty();
             int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null);
@@ -881,14 +926,15 @@ public class MainActivity extends BaseScreen {
     }
     void settings(){
         layout("설정",true,0);LinearLayout c=card(first);heading(c,"가계부",null);space(c,5);
-        setting(c,ic_wallet,"월 예산",limit==0?"아직 설정하지 않았어요":won(limit),this::openBudget);
+        setting(c,ic_wallet,"월 예산",limit==0?"기본 예산 설정":"기본 "+won(limit),this::openBudget);
         setting(c,ic_cal,"월 시작일","매월 "+start+"일  ·  "+current.title(),this::startPicker);
         boolean access=MoneyListener.access(this);
         setting(c,ic_credit,"카드별 결제일","결제일 · 이용 마감일  ·  "+db.cards().size()+"개 등록",cards::open);
         setting(c,ic_bell,"은행 · 카드 알림",(access?"접근 허용":"접근 꺼짐")+"  ·  "+MoneyListener.sources(this).size()+"개 앱 선택",this::openNotices);
         setting(c,ic_list,"이전 내역 가져오기","받은 문자 · 알림 · CSV · 엑셀",()->go("history"));
         setting(c,ic_swap,"내 계좌 이체","같은 금액의 입금과 출금 확인",()->go("transfers"));
-        setting(c,ic_paw,"고양이 위젯",BudgetWidget.hidden(this)?"금액 숨김 · 홈 화면에 추가":"금액 표시 · 홈 화면에 추가",()->go("widget"));
+        setting(c,BudgetWidget.car(this)?ic_car:ic_paw,"예산 위젯",
+            (BudgetWidget.car(this)?"자동차":"고양이")+(BudgetWidget.hidden(this)?" · 응원 문구":" · 금액 표시"),()->go("widget"));
         setting(c,ic_swap,"중복 지출 관리",pref.getBoolean("dedup",true)?"중복 의심 거래를 합계에서 제외":"다른 앱의 중복 검토 꺼짐",()->{
             boolean[] enabled={pref.getBoolean("dedup",true)};
             new AlertDialog.Builder(this).setTitle("중복 지출 관리").setMultiChoiceItems(new String[]{"다른 앱의 중복 알림 검토"},enabled,(d,i,v)->enabled[0]=v)
@@ -901,15 +947,16 @@ public class MainActivity extends BaseScreen {
         for(int j=0;j<2;j++){
             boolean car=j==1;if(car)space(r,10);
             LinearLayout b=col();b.setGravity(Gravity.CENTER);b.setBackground(shape(car?0xffe6f4ff:0xfffff0be,15,car!=warm?primary:0));
-            add(r,b,0,113,1);icon(b,car?car_art:cat_0,68,0);fit(b,center(car?"도심 드라이브":"고양이 산책",13,INK,true));
+            add(r,b,0,113,1);add(b,Companion.icon(this,!car),92,68,0);fit(b,center(car?"도심 드라이브":"고양이 산책",13,INK,true));
             press(b,()->{pref.edit().putBoolean("car",car).apply();tab(0);});
         }
-        if(warm){
+        {
             space(c,12);LinearLayout motion=full(c,row());motion.setMinimumHeight(dp(47));
-            LinearLayout txt=flex(motion,col());full(txt,text("고양이 움직임",15,INK,true));space(txt,2);
-            full(txt,text("홈에서 고양이를 눌러 보세요.",12.4f,MUTE,false));
-            Switch sw=fit(motion,new Switch(this));sw.setContentDescription("고양이 움직임");sw.setChecked(pref.getBoolean("motion",true));
-            sw.setOnCheckedChangeListener((v,on)->pref.edit().putBoolean("motion",on).apply());press(motion,sw::toggle);
+            String label=warm?"고양이 움직임":"자동차 움직임",key=warm?"motion":"carMotion";
+            LinearLayout txt=flex(motion,col());full(txt,text(label,15,INK,true));space(txt,2);
+            full(txt,text(warm?"홈에서 고양이를 눌러 보세요.":"홈에서 자동차를 눌러 보세요.",12.4f,MUTE,false));
+            Switch sw=fit(motion,new Switch(this));sw.setContentDescription(label);sw.setChecked(pref.getBoolean(key,true));
+            sw.setOnCheckedChangeListener((v,on)->pref.edit().putBoolean(key,on).apply());press(motion,sw::toggle);
         }
         LinearLayout settings=card(second);heading(settings,"기기 내 데이터",null);space(settings,4);
         setting(settings,ic_ai,"기기 내 언어모델","multilingual-e5-small · 분류 체험",()->go("model"));
@@ -920,7 +967,7 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_list,"CSV 내보내기","현재 선택한 예산 기간 · 직접 저장",this::export);
         line(settings);space(settings,14);
         message(settings,"거래와 분류 규칙은 이 앱에만 저장됩니다. 앱을 삭제하면 데이터가 사라지므로 필요한 내역은 미리 내보내 주세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.6.2   ·   SMSM",12,MUTE,true));
+        space(settings,9);full(settings,text("예산메이트+ 0.6.3   ·   SMSM",12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;
@@ -1050,12 +1097,15 @@ public class MainActivity extends BaseScreen {
         if(req!=208||code!=RESULT_OK||data==null||data.getData()==null)return;
         if(exportSpan==null){toast("저장할 기간을 다시 선택해 주세요.");return;}
         try(OutputStream stream=getContentResolver().openOutputStream(data.getData(),"wt");Writer writer=new OutputStreamWriter(stream,"UTF-8")){
-            writer.write("\ufeff날짜,시간,종류,금액(원),사용처,카테고리,결제수단,메모,할부개월,연이율(%),시작회차,중도상환기록,카드결제일,이용마감일,첫결제일,청구할인액,청구할인율,할인한도\r\n");
-            for(Entry e:db.raw(exportSpan))writer.write(e.date()+","+e.time().format(DATES.time)+","+KIND[e.peer>0?MOVE:e.kind]+","+e.amount+","+csv(e.name)+","+csv(e.category)+","+csv(e.source)+","+csv(e.memo)+","+(e.months==0?"확인필요":""+e.months)+","+Installments.percent(e.rate)+","+e.first+","+csv(Repayments.encode(e.advances))+","+
-                (e.payDay==0?"":e.payDay)+","+(e.closeDay==0?"":e.closeDay)+","+(e.firstBill==0?"":LocalDate.ofEpochDay(e.firstBill))+","+
-                (e.discountType==Billing.FIXED?e.discountValue:"")+","+(e.discountType==Billing.RATE?Installments.percent((int)e.discountValue):"")+","+
-                (e.discountCap>0?e.discountCap:"")+"\r\n");
+            writeCsv(writer,exportSpan);
             writer.flush();toast("CSV 파일을 저장했어요.");
         }catch(IOException|RuntimeException ex){toast("저장 위치를 확인한 뒤 다시 시도해 주세요.");}
+    }
+    void writeCsv(Writer writer,Span span)throws IOException{
+        writer.write("\ufeff날짜,시간,종류,금액(원),사용처,카테고리,결제수단,메모,할부개월,연이율(%),시작회차,중도상환기록,카드결제일,이용마감일,첫결제일,청구할인액,청구할인율,할인한도,예산반영\r\n");
+        for(Entry e:db.raw(span))writer.write(e.date()+","+e.time().format(DATES.time)+","+KIND[e.exportKind()]+","+e.amount+","+csv(e.name)+","+csv(e.category)+","+csv(e.source)+","+csv(e.memo)+","+(e.months==0?"확인필요":""+e.months)+","+Installments.percent(e.rate)+","+e.first+","+csv(Repayments.encode(e.advances))+","+
+            (e.payDay==0?"":e.payDay)+","+(e.closeDay==0?"":e.closeDay)+","+(e.firstBill==0?"":LocalDate.ofEpochDay(e.firstBill))+","+
+            (e.discountType==Billing.FIXED?e.discountValue:"")+","+(e.discountType==Billing.RATE?Installments.percent((int)e.discountValue):"")+","+
+            (e.discountCap>0?e.discountCap:"")+","+(e.budgetIncome()?"1":"0")+"\r\n");
     }
 }

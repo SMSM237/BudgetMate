@@ -48,7 +48,9 @@ final class History {
         boolean already(Entry e){return !e.signature.isEmpty()&&exact.contains(signature(e));}
         boolean possible(Entry e){
             for(Entry prev:amounts.getOrDefault(key(e),Collections.emptyList())){
-                if(prev.kind!=e.kind&&prev.kind!=HOLD&&e.kind!=HOLD)continue;
+                // A bank deposit or withdrawal can have been marked as savings since the last import.
+                boolean savings=prev.kind==SAVING||e.kind==SAVING;
+                if(!savings&&prev.kind!=e.kind&&prev.kind!=HOLD&&e.kind!=HOLD)continue;
                 if(Math.abs(prev.at-e.at)<=120000||prev.time().equals(LocalTime.MIDNIGHT)
                       ||e.time().equals(LocalTime.MIDNIGHT)||LocalAI.clean(prev.name).equals(LocalAI.clean(e.name)))return true;
             }

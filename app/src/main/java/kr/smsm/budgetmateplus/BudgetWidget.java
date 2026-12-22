@@ -11,10 +11,17 @@ import java.time.*;
 import static kr.smsm.budgetmateplus.Ledger.*;
 import static kr.smsm.budgetmateplus.Art.*;
 
-/** A launcher snapshot, redacted before the bitmap and speech label leave the app. */
+/** The host flips transparent character poses over one redacted or visible budget card.
+ * No timer, alarm or continuously running app service is required for animation. */
 public final class BudgetWidget extends AppWidgetProvider {
     static final String OPEN="kr.smsm.budgetmateplus.OPEN_BUDGET";
     static boolean hidden(Context c){return MoneyListener.prefs(c).getBoolean("hideWidget",true);}
+    static boolean car(Context c){return MoneyListener.prefs(c).getBoolean("widgetCar",false);}
+    static boolean motion(Context c){return MoneyListener.prefs(c).getBoolean("widgetMotion",true);}
+    static final int[] FRAMES={
+        R.id.pose_0,R.id.pose_1,R.id.pose_2,R.id.pose_3,R.id.pose_4,R.id.pose_5,R.id.pose_6,R.id.pose_7,
+        R.id.pose_8,R.id.pose_9,R.id.pose_10,R.id.pose_11,R.id.pose_12,R.id.pose_13,R.id.pose_14,R.id.pose_15
+    };
     static ComponentName name(Context c){return new ComponentName(c,BudgetWidget.class);}
     static final class Data {
         final long limit,spent;
@@ -24,26 +31,45 @@ public final class BudgetWidget extends AppWidgetProvider {
             LocalDate today=LocalDate.now();
             Span cycle=cycle(today,MoneyListener.prefs(c).getInt("start",1));
             Book db=Book.open(c);
-            return new Data(db.limit(cycle),new Summary(db.list(cycle)).usage(),cycle.left(today));
+            Summary summary=new Summary(db.list(cycle),today);
+            return new Data(summary.budget(db.limit(cycle)),summary.usage(),cycle.left(today));
         }
         Hero view(Context c,boolean hide){
-            Hero h=new Hero(c,true);h.widget=true;h.masked=hide;h.bind(limit,spent,left,false);
+            Hero h=new Hero(c,!car(c));h.motion=motion(c);h.widget=true;h.masked=hide;h.bind(limit,spent,left,false);
             return h;
         }
     }
-    static Bitmap render(Hero h,int width){
+    static Bitmap render(Hero h,int width){return background(h,width,true);}
+    static Bitmap background(Hero h,int width,boolean actor){
         int height=Math.round(width*165f/384f);
         h.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),0);
         h.layout(0,0,width,height);
         Bitmap b=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(b);
-        h.drawScene(canvas,650,-1,false);
+        h.drawScene(canvas,650,-1,false,actor);
         return b;
     }
     static RemoteViews build(Context c,Data data,boolean hide,int pixels){
+        return build(c,data,hide,pixels,motion(c)&&android.animation.ValueAnimator.areAnimatorsEnabled());
+    }
+    static Bitmap pose(Hero h,int width,int index){
+        Bitmap layer=Bitmap.createBitmap(width,Math.round(width*165f/384),Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(layer);canvas.scale(width/384f,width/384f);
+        h.actorArt.draw(canvas,h.actorX(),150L*index,-1,false);
+        return layer;
+    }
+    static int frameWidth(Context c,int pixels){
+        android.util.DisplayMetrics display=c.getResources().getDisplayMetrics();
+        // Leave space for the HD background and launcher overhead, including small screens.
+        double room=(double)display.widthPixels*display.heightPixels-pixels*(double)pixels*165/384;
+        return Math.min(512,(int)Math.sqrt(Math.max(0,room)*384/(165*FRAMES.length)));
+    }
+    static RemoteViews build(Context c,Data data,boolean hide,int pixels,boolean animate){
         Hero view=data.view(c,hide);
-        RemoteViews rv=new RemoteViews(c.getPackageName(),R.layout.budget_widget);
-        rv.setImageViewBitmap(R.id.widget_card,render(view,pixels));
+        int width=frameWidth(c,pixels);animate=animate&&width>=176;
+        RemoteViews rv=new RemoteViews(c.getPackageName(),animate?R.layout.budget_widget_motion:R.layout.budget_widget);
+        rv.setImageViewBitmap(R.id.widget_card,background(view,pixels,!animate));
+        if(animate)for(int i=0;i<FRAMES.length;i++)rv.setImageViewBitmap(FRAMES[i],pose(view,width,i));
         rv.setContentDescription(R.id.widget_card,view.getContentDescription());
         Intent launch=new Intent(c,MainActivity.class).setAction(OPEN).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         rv.setOnClickPendingIntent(R.id.widget_card,PendingIntent.getActivity(c,401,launch,
@@ -56,8 +82,10 @@ public final class BudgetWidget extends AppWidgetProvider {
             Data data=Data.current(c);boolean hide=hidden(c);
             int display=c.getResources().getDisplayMetrics().widthPixels;
             int width=Math.max(320,Math.min(920,display));
-            RemoteViews views=build(c,data,hide,width);
-            manager.updateAppWidget(ids,views);
+            try{manager.updateAppWidget(ids,build(c,data,hide,width));}
+            catch(RuntimeException|OutOfMemoryError unsupported){
+                manager.updateAppWidget(ids,build(c,data,hide,Math.min(640,width),false));
+            }
         }catch(RuntimeException|OutOfMemoryError error){
             // Never leave a visible balance behind if a new hidden view cannot be delivered.
             try{manager.updateAppWidget(ids,new RemoteViews(c.getPackageName(),R.layout.budget_widget));}
@@ -89,21 +117,30 @@ public final class BudgetWidget extends AppWidgetProvider {
         }catch(RuntimeException ignored){}
         a.toast("홈 화면을 길게 누르고 위젯에서 예산메이트를 선택하세요.");
     }
+    private static void option(MainActivity a,LinearLayout control,String label,String key,boolean enabled){
+        LinearLayout row=a.full(control,a.row());row.setMinimumHeight(a.dp(51));
+        a.flex(row,a.one(label,15,INK,true));
+        Switch toggle=IncomeBudget.toggle(a,row,enabled);toggle.setContentDescription("위젯 "+label);
+        toggle.setOnCheckedChangeListener((button,on)->{
+            MoneyListener.prefs(a).edit().putBoolean(key,on).apply();refresh(a);a.show();
+        });
+        a.press(row,toggle::toggle);
+    }
     static void settings(MainActivity a){
-        a.layout("고양이 위젯",true,-1);
+        a.layout("예산 위젯",true,-1);
         LinearLayout c=a.card(a.first);a.heading(c,"홈 화면 미리보기",null);a.space(c,10);
         boolean hide=hidden(a);Data data=Data.current(a);
         Hero view=a.full(c,data.view(a,hide));a.press(view,()->a.tab(0));
-        a.space(c,13);a.message(c,"현재 예산 기간의 사용률과 남은 일수를 보여 줘요. 위젯을 누르면 가계부가 열려요.");
-        LinearLayout control=a.card(a.second);LinearLayout row=a.heading(control,"금액 숨기기",null);
-        Switch toggle=a.fit(row,new Switch(a));toggle.setContentDescription("위젯 금액 숨기기");toggle.setChecked(hide);
-        toggle.setOnCheckedChangeListener((button,on)->{
-            MoneyListener.prefs(a).edit().putBoolean("hideWidget",on).apply();
-            view.masked=on;view.bind(data.limit,data.spent,data.left,false);refresh(a);
+        a.space(c,13);a.message(c,"위젯을 누르면 가계부가 열려요. 앱 테마와 별개로 모든 예산 위젯에 적용돼요.");
+        LinearLayout control=a.card(a.second);a.heading(control,"위젯 캐릭터",null);a.space(control,10);
+        a.segment(control,new String[]{"고양이","자동차"},car(a)?1:0,i->{
+            MoneyListener.prefs(a).edit().putBoolean("widgetCar",i==1).apply();refresh(a);a.show();
         });
-        a.press(row,toggle::toggle);
-        a.space(control,8);a.message(control,"모든 고양이 위젯에 적용돼요. 남은 금액과 하루 사용 가능액을 가리고, 사용률과 남은 날은 표시해요.");
+        a.space(control,5);
+        option(a,control,"움직임","widgetMotion",motion(a));a.line(control);
+        option(a,control,"금액 숨기기","hideWidget",hide);
+        a.message(control,hide?"금액 대신 매일 다른 응원 문구를 보여 줘요. 사용률과 남은 일수는 그대로예요.":"남은 예산과 하루 사용 가능액을 표시해요.");
         a.space(control,15);a.full(control,a.button("홈 화면에 위젯 추가",false,()->pin(a)));
-        a.space(control,12);a.message(control,"홈 화면을 길게 눌러 위젯 목록에서 ‘예산메이트’를 고를 수도 있어요. 기본 크기는 4 × 2예요.");
+        a.space(control,12);a.message(control,"기본 크기는 4 × 2예요. 홈 앱이나 절전 설정에 따라 움직임이 제한될 수 있어요.");
     }
 }

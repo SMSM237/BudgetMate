@@ -294,6 +294,9 @@ class Search {
         s=dates(s,today,start,current);s=times(s);s=amounts(s);s=ranking(s);
         pending=s.matches(".*(미분류|분류대기|분류하지않은|분류안된|확인필요).*");
         if(s.matches(".*(환불|취소).*"))kind=REFUND;
+        else if(s.matches(".*(저축(?!은행)|적금|모은돈).*")){
+            kind=SAVING;s=s.replaceAll("(저축(?!은행)|적금|모은돈)(?:한돈|한|액|금|으로|에|은|이)?","");
+        }
         else if(s.matches(".*(입금|수입|급여|월급|들어온|받은돈).*"))kind=INCOME;
         else if(s.matches(".*(이체|집계제외|지출제외).*")&&!s.contains("이체제외"))kind=MOVE;
         else if(s.contains("중복"))kind=HOLD;
@@ -334,7 +337,7 @@ class Search {
         if(earlyOnly&&e.part!=Repayments.EARLY)return false;
         boolean split=(e.kind==SPEND&&e.months>1||e.kind==REFUND&&e.part==-1)&&(termMonths==0||termMonths==e.months);
         if(installmentsOnly&&!split||excludeInstallments&&split)return false;
-        if(salaryOnly&&!norm(e.name+e.memo).matches(".*(월급|급여|봉급|월보수|인건비|월봉|급료|salary|payroll).*"))return false;
+        if(salaryOnly&&!e.salary()&&!norm(e.name+e.memo).matches(".*(월급|급여|봉급|월보수|인건비|월봉|급료|salary|payroll).*"))return false;
         if(weekend&&e.date().getDayOfWeek().getValue()<6||weekday&&e.date().getDayOfWeek().getValue()>=6)return false;
         int minute=e.time().toSecondOfDay()/60;
         if(fromMinute>toMinute?minute<fromMinute&&minute>=toMinute:minute<fromMinute||minute>=toMinute)return false;

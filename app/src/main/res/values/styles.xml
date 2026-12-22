@@ -1,5 +1,11 @@
 <resources>
-    <string name="widget_info">남은 예산과 사용률, 남은 날을 고양이와 확인하세요. 금액 숨김을 지원해요.</string>
+    <string name="widget_info">고양이와 자동차가 예산을 보여 줍니다. 금액 대신 응원 문구를 표시할 수 있어요.</string>
+    <style name="ActorFrame">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
     <color name="gold">#FFCC38</color>
     <style name="BudgetTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
