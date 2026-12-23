@@ -264,6 +264,7 @@ final class LedgerBackup {
                 if(!MessageDigest.isEqual(fingerprint(db,book.prefs),plan.previous))throw new Changed();
                 Options options=new Options(in);
                 readTables(in,plan,db,prefsOnly);
+                if(!prefsOnly)CardLinks.backfill(db);
                 ByteArrayOutputStream b=new ByteArrayOutputStream();options.write(new DataOutputStream(b));
                 db.execSQL("CREATE TABLE IF NOT EXISTS restore_pending(id INTEGER PRIMARY KEY,options BLOB NOT NULL)");
                 db.execSQL("INSERT OR REPLACE INTO restore_pending(id,options) VALUES(1,?)",new Object[]{b.toByteArray()});

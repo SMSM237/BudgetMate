@@ -308,7 +308,15 @@ public class MainActivity extends BaseScreen {
         String timing=e.includesFirst?"1회차 포함 중도상환":e.part==Repayments.EARLY?(e.paidParts!=0?Repayments.parts(e.paidParts)+" 상환":e.remaining==0?"전액 중도상환":"일부 중도상환"):
             e.part>0?"할부 "+e.part+"/"+e.months+"회"+(e.rate>0?" (추정)":""):e.part==-1?"할부·청구 취소":Billing.description(e);
         if(e.part==Repayments.EARLY&&e.date().isAfter(today))timing="상환 예정"+(e.includesFirst?" · 1회차 포함":e.paidParts==0?"":" · "+Repayments.parts(e.paidParts));
-        space(detail,2);full(detail,one((timing.isEmpty()?"":timing+" · ")+(e.pending()||e.kind==MOVE?"":e.salary()?"수입  ·  ":e.label()+"  ·  ")+e.source,12.1f,e.part!=0?GREEN:MUTE,false));
+        String label=e.pending()||e.kind==MOVE?"":e.salary()?"수입":e.label();
+        String info=(timing.isEmpty()?"":timing+" · ")+(label.isEmpty()?"":label+"  ·  ")+e.source;
+        if(e.cardTail.contains("*")&&e.source!=null&&!e.source.isEmpty()){
+            // Keep the issuer visible even when the former payment method was
+            // the only place where the masked card identifier was shown.
+            boolean visible=e.cardTail.equals(CardHint.manual(e.source))||e.cardTail.equals(CardHint.manual(e.name));
+            info=e.source+(visible?"":" "+e.cardTail)+(label.isEmpty()?"":"  ·  "+label)+(timing.isEmpty()?"":"  ·  "+timing);
+        }
+        space(detail,2);full(detail,one(info,12.1f,e.part!=0?GREEN:MUTE,false));
         if(e.appliedDiscount>0&&(e.part>0||e.includesFirst))full(detail,one("청구할인 −"+won(e.appliedDiscount),12,GREEN,true));
         if(page.equals("bills")){
             String ref=md(dateOf(e.approval))+(e.first>1?" 기록 시작":" 사용");
@@ -1008,13 +1016,13 @@ public class MainActivity extends BaseScreen {
             boolean newEntry=edit.id==0;
             boolean link=issuer.linking();
             if(issuer.changed())edit.issuerPinned=!link;
-            int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null,link);
+            int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null,link,issuer.changed()?issuer.extra:Collections.emptySet());
             BudgetWidget.refresh(this);
             LocalDate applied=Repayments.firstSettled(edit)?edit.advances.get(0).date:edit.date();
             if((edit.months<=1||newEntry)&&!period.has(applied)&&("home".equals(stack.peek())||"list".equals(stack.peek()))){
                 selectedMonth=YearMonth.from(cycle(applied,start).from);anchor=applied;
             }
-            toast(link?edit.source+" · "+fmt(changes+1)+"건과 이후 알림에 적용해요.":changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":Billing.assigned(edit)?md(applied)+" 사용  ·  "+md(Billing.first(edit))+" 청구 예정":"저장했어요.");back();
+            toast(link?edit.source+" · "+fmt(changes+1)+"건과 이후 같은 카드에 적용해요.":issuer.changed()&&!issuer.extra.isEmpty()?edit.source+" · "+fmt(changes+1)+"건에 적용했어요.":changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":Billing.assigned(edit)?md(applied)+" 사용  ·  "+md(Billing.first(edit))+" 청구 예정":"저장했어요.");back();
         }));
         suggest.run();
     }
@@ -1063,7 +1071,7 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_list,"CSV 내보내기","선택 기간 거래만 · 설정 제외",this::export);
         line(settings);space(settings,14);
         message(settings,"앱을 지우면 기기 안의 장부도 삭제돼요. 앱을 바꾸기 전에는 ‘백업 및 복원’에서 카드와 설정까지 저장하세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.8.1   ·   SMSM",12,MUTE,true));
+        space(settings,9);full(settings,text("예산메이트+ 0.8.2   ·   SMSM",12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;
@@ -1115,9 +1123,9 @@ public class MainActivity extends BaseScreen {
         LinearLayout hd=heading(c,"알림 접근",null);
         fit(hd,chip(allowed?"허용됨":"꺼짐",allowed?GREEN:SUB,allowed?0xffdff4ed:FAINT));
         space(c,9);
-        message(c,"안드로이드 알림 접근을 허용하면 앱이 다른 앱의 알림을 볼 수 있어요. 선택한 앱에서 새로 오는 거래 알림을 자동 기록해요. 알림창에 남은 거래는 ‘이전 내역 가져오기’에서 직접 선택할 수 있어요. 카드사 자동 지정을 위해 확인된 끝 4자리만 보관해요. 알림 원문은 저장하지 않아요.");
+        message(c,"안드로이드 알림 접근을 허용하면 앱이 다른 앱의 알림을 볼 수 있어요. 선택한 앱에서 새로 오는 거래 알림을 자동 기록해요. 알림창에 남은 거래는 ‘이전 내역 가져오기’에서 직접 선택할 수 있어요. 카드사 자동 지정을 위해 카드 끝 4자리와 가려진 경우 본인·가족 표시를 보관해요. 알림 원문은 저장하지 않아요.");
         space(c,10);full(c,button(allowed?"알림 접근 설정 열기":"알림 접근 허용하기",allowed,this::openAccess));
-        space(c,10);message(c,"인증·광고 문구와 가려진 알림은 건너뜁니다. 전체 메시지 앱보다 은행·카드 앱을 먼저 선택해 주세요.");
+        space(c,10);message(c,"인증·광고 문구와 본문이 숨겨진 알림은 건너뜁니다. 전체 메시지 앱보다 은행·카드 앱을 먼저 선택해 주세요.");
         LinearLayout choice=card(second);LinearLayout head=heading(choice,"알림을 읽을 앱",null);
         TextView count=fit(head,one(checked.size()+"개 선택",12.6f,SUB,true));
         List<Source> all=installed();space(choice,10);EditText filter=full(choice,field(appFilter,"은행, 카드 또는 다른 앱 검색",false));
@@ -1160,7 +1168,7 @@ public class MainActivity extends BaseScreen {
             if(parsed==null){message(result,testText.isEmpty()?"예시를 누르거나 문구를 입력해 주세요.":"거래가 분명하지 않아 기록하지 않아요.");return;}
             Entry e=parsed.entry;meta(result,"종류",KIND[e.kind],INK);meta(result,"금액",won(e.amount),INK);meta(result,"사용처",e.name,INK);meta(result,"카테고리",e.category,INK);
             if(!e.issuerHint.isEmpty())meta(result,"카드사",e.issuerHint,INK);
-            if(!e.cardTail.isEmpty())meta(result,"카드 끝 4자리",e.cardTail,GREEN);
+            if(!e.cardTail.isEmpty())meta(result,"카드 표시",e.cardTail,GREEN);
             if(e.kind==SPEND)meta(result,"결제 방식",Installments.note(e),GREEN);
         };watch(field,v->{testText=v;test.run();});test.run();
     }

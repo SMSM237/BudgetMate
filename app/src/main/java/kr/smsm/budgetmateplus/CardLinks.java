@@ -9,7 +9,7 @@ import static kr.smsm.budgetmateplus.Ledger.*;
 /** Source is editable. Matching always uses the original notification channel,
  * card suffix and (when present) the independently detected issuer. */
 final class CardLinks {
-    static final String SMS="local.sms";
+    static final String SMS="local.sms",FILE="@file",LOCAL="@entry";
     static void create(SQLiteDatabase db){
         db.execSQL("CREATE TABLE IF NOT EXISTS tx_card(tx_id INTEGER PRIMARY KEY,tail TEXT NOT NULL,issuer TEXT NOT NULL,pinned INTEGER NOT NULL,auto_bill INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX IF NOT EXISTS by_card_tail ON tx_card(tail)");
@@ -20,21 +20,29 @@ final class CardLinks {
         return s!=null&&s.length()<=44&&!Billing.key(s).isEmpty()&&!s.matches("(?s).*\\p{Cntrl}.*")&&
             !s.replaceAll("[^0-9]","").matches("[0-9]{7,}")&&!s.matches("[0-9 *-]+|직접 입력|카드 내역|카드|현금|거래 파일|문자");
     }
-    static boolean validTail(String tail){return tail!=null&&tail.matches("[0-9]{4}");}
+    static boolean validTail(String tail){return CardHint.valid(tail);}
+    static String origin(Entry e){
+        if(e.signature!=null&&e.signature.startsWith("file:"))return FILE;
+        if(e.pkg==null||e.pkg.isEmpty())return LOCAL;
+        return channel(e.pkg);
+    }
     static boolean eligible(Entry e){
-        return e.signature!=null&&(e.kind==SPEND||e.kind==REFUND||e.kind==HOLD)&&e.peer<=0&&e.pkg!=null&&
-            e.pkg.matches("[a-zA-Z0-9_.]{1,255}")&&!e.signature.startsWith("file:");
+        if(e.signature==null||e.peer>0||e.kind!=SPEND&&e.kind!=REFUND&&e.kind!=HOLD)return false;
+        if(e.signature.startsWith("file:")||e.pkg==null||e.pkg.isEmpty())return validTail(e.cardTail);
+        return e.pkg.matches("[a-zA-Z0-9_.]{1,255}");
     }
     static String channel(String pkg){
         return pkg.equals("local.mms")||pkg.equals("local.paste")?SMS:pkg;
     }
     static String scope(Entry e){
-        return eligible(e)&&validTail(e.cardTail)?channel(e.pkg)+"/"+e.cardTail:"";
+        return eligible(e)&&validTail(e.cardTail)?origin(e)+"/"+e.cardTail:"";
     }
     static final class Rule {
         final String scope,name,issuer;
         Rule(String scope,String name,String issuer){
-            if(!scope.matches("[a-zA-Z0-9_.]{1,255}/[0-9]{4}")||!validName(name)||
+            int slash=scope.indexOf('/');
+            if(slash<1||!scope.substring(0,slash).matches("[a-zA-Z0-9_.]{1,255}|@file|@entry")||
+               !validTail(scope.substring(slash+1))||!validName(name)||
                !(issuer.isEmpty()||validName(issuer)))throw new IllegalArgumentException("issuer rule");
             this.scope=scope;this.name=name;this.issuer=issuer;
         }
@@ -76,6 +84,31 @@ final class CardLinks {
         v.put("pinned",e.issuerPinned?1:0);v.put("auto_bill",e.autoBill?1:0);
         if(db.insertWithOnConflict("tx_card",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException();
     }
+    // Run in the upgrade/restore transaction. Only enrich missing metadata.
+    // Read in bounded pages and close the cursor before touching the joined table.
+    static void backfill(SQLiteDatabase db){
+        long last=0;
+        while(true){
+            List<Entry> found=new ArrayList<>();
+            int seen=0;
+            try(Cursor c=db.rawQuery("SELECT id,kind,title,source,pkg,signature,issuer,pinned,auto_bill FROM tx "+
+                    "LEFT JOIN tx_card ON id=tx_id WHERE id>? AND peer<=0 AND kind IN (0,3,4) "+
+                    "AND (tail IS NULL OR tail='') AND (title GLOB '*[0-9]*' OR source GLOB '*[0-9]*') "+
+                    "ORDER BY id LIMIT 256",new String[]{""+last})){
+                while(c.moveToNext()){
+                    seen++;last=c.getLong(0);
+                    Entry e=new Entry();e.id=last;e.kind=c.getInt(1);e.name=c.getString(2);e.source=c.getString(3);
+                    e.pkg=c.getString(4);e.signature=c.getString(5);
+                    if(!c.isNull(6))e.issuerHint=c.getString(6);
+                    e.issuerPinned=c.getInt(7)!=0;e.autoBill=c.getInt(8)!=0;
+                    CardHint.fromFields(e);
+                    if(!e.cardTail.isEmpty()&&eligible(e))found.add(e);
+                }
+            }
+            for(Entry e:found)write(db,e);
+            if(seen<256)return;
+        }
+    }
     static void assign(Entry e,String name,Map<String,Billing.Card> cards){
         e.source=name;
         // Never recalculate a manual first bill, a user's schedule or a prepayment.
@@ -99,10 +132,16 @@ final class CardLinks {
         final Rule rule;
         Matches(Entry seed,Rule rule){
             this.rule=rule;
-            boolean sms=rule.channel().equals(SMS);
-            where="id<>? AND tail=? AND pinned=0 AND peer<=0 AND kind IN (0,3,4) AND signature NOT LIKE 'file:%' AND "+
-                  (sms?"pkg IN ('local.sms','local.mms','local.paste')":"pkg=?");
-            args=sms?new String[]{""+seed.id,rule.tail()}:new String[]{""+seed.id,rule.tail(),rule.channel()};
+            String channel=rule.channel();
+            String filter;boolean byPackage=false;
+            switch(channel){
+                case FILE:filter="signature LIKE 'file:%'";break;
+                case LOCAL:filter="signature NOT LIKE 'file:%' AND COALESCE(pkg,'')=''";break;
+                case SMS:filter="signature NOT LIKE 'file:%' AND pkg IN ('local.sms','local.mms','local.paste')";break;
+                default:filter="signature NOT LIKE 'file:%' AND pkg=?";byPackage=true;
+            }
+            where="id<>? AND tail=? AND pinned=0 AND peer<=0 AND kind IN (0,3,4) AND "+filter;
+            args=byPackage?new String[]{""+seed.id,rule.tail(),channel}:new String[]{""+seed.id,rule.tail()};
         }
         int count(Book book){
             int n=0;
@@ -131,6 +170,32 @@ final class CardLinks {
             update(db,row);
         }
         return rows.size();
+    }
+    private static boolean unmarkedMatch(Entry seed,Entry row){
+        if(row.id==seed.id||row.issuerPinned||row.peer>0||!row.cardTail.isEmpty()||
+           row.kind!=SPEND&&row.kind!=REFUND||!origin(seed).equals(origin(row))||!eligible(row))return false;
+        String issuer=seed.issuerHint.isEmpty()?seed.source:seed.issuerHint;
+        return row.issuerHint.isEmpty()||Billing.key(row.issuerHint).equals(Billing.key(issuer));
+    }
+    static List<Entry> unmarked(Book book,Entry seed,Span span){
+        if(FILE.equals(origin(seed))||LOCAL.equals(origin(seed)))return Collections.emptyList();
+        List<Entry> rows=book.read("stamp>=? AND stamp<? AND kind IN (0,3) AND peer<=0 AND (tail IS NULL OR tail='')",
+            new String[]{""+epoch(span.from),""+epoch(span.to)});
+        rows.removeIf(e->!unmarkedMatch(seed,e));return rows;
+    }
+    // Recheck against the live rows inside the same write transaction. Missing
+    // identifiers never participate in automatic matching.
+    static int includeSelected(Book book,Entry seed,Set<Long> ids,boolean link){
+        if(ids.isEmpty()||!eligible(seed)||!validName(seed.source)||!link&&!seed.cardTail.isEmpty())return 0;
+        SQLiteDatabase db=book.getWritableDatabase();
+        Map<String,Billing.Card> cards=book.cards();int n=0;
+        Span span=cycle(seed.date(),book.prefs.getInt("start",1));
+        for(Entry row:unmarked(book,seed,span)){
+            if(!ids.contains(row.id))continue;
+            row.cardTail=seed.cardTail;row.issuerPinned=!link;
+            assign(row,seed.source,cards);update(db,row);n++;
+        }
+        return n;
     }
     static boolean recoverable(Entry saved,Entry item){
         return eligible(saved)&&eligible(item)&&saved.cardTail.isEmpty()&&validTail(item.cardTail)&&

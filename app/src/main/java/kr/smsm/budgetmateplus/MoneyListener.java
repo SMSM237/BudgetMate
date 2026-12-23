@@ -66,6 +66,11 @@ public final class MoneyListener extends NotificationListenerService {
             if(lines!=null&&lines.length==1&&lines[0]!=null)body=lines[0].toString();
         }
         if(body.contains(title)&&NoticeParser.MONEY.matcher(title).find())title="";
+        // Some wallets show the holder only in the collapsed notification.
+        // Keep the original two fields unchanged for 0.8.1 deduplication.
+        String extra=field(b,Notification.EXTRA_SUB_TEXT)+"\n"+field(b,Notification.EXTRA_TITLE_BIG);
+        if(messages==null)extra+="\n"+field(b,Notification.EXTRA_TEXT);
+        if(extra.length()<=2500&&CardHint.hasHolder(extra))return new String[]{title,body,extra};
         return new String[]{title,body};
     }
     static String identity(String pkg,String key,String title,String body) throws Exception {
@@ -90,6 +95,8 @@ public final class MoneyListener extends NotificationListenerService {
         NoticeParser.Parsed p=NoticeParser.parse(data[0],data[1],nameOf(ctx,pkg),stamp);
         if(p==null)return null;
         Entry t=p.entry;t.pkg=pkg;t.signature=identity(pkg,key,data[0],data[1]);
+        if(data.length>2&&p.rail==NoticeParser.CARD)
+            t.cardTail=CardHint.tail(data[0]+"\n"+data[1]+"\n"+data[2]);
         return t;
     }
     static boolean process(Context ctx,String pkg,String key,String[] data,long stamp){

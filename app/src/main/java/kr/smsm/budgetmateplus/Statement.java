@@ -80,7 +80,7 @@ final class Statement {
             try{
                 Entry e=s.entry(row);
                 if(e==null){data.invalid++;continue;}
-                e.signature=History.fileKey(e,occurrences);data.add(e);
+                e.signature=History.fileKey(e,occurrences);CardHint.fromFields(e);data.add(e);
             }catch(DateTimeException|IllegalArgumentException wrongFormat){data.invalid++;}
         }
         return data;

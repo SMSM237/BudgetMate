@@ -56,6 +56,163 @@ public class IssuerTest {
         }
         fail("Missing issuer "+name);
     }
+    @Test public void maskedApprovalFromRecentAppliesToOtherShops(){
+        Entry first=tx("본인123* 승인","7,500원 일시불 한빛서점",noon,PKG);
+        Entry another=tx("승인","본인 123* 5,200원 모퉁이커피",noon-86400000L,PKG);
+        a.tab(0);tap(a,"한빛서점");choose("신한카드");tap(a,"변경 저장");
+        assertEquals("신한카드",a.db.find(first.id).source);
+        assertEquals("신한카드",a.db.find(another.id).source);
+        assertNotNull(find(a.root,"신한카드 본인123*  ·  카페"));
+    }
+    @Test public void savedVisibleMarkerFromVersionEightLinksAcrossMonths()throws Exception{
+        SQLiteDatabase db=a.db.getWritableDatabase();
+        // In 0.8.1 the display text could be the only remaining identifier.
+        for(int i=0;i<5;i++){
+            String[] title={"본인123*","한빛서점","가족123*","본인1234","본인123*"};
+            db.execSQL("INSERT INTO tx(id,stamp,amount,kind,title,source,category,memo,pkg,signature) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                new Object[]{100+i,noon-(i==1?35:i)*86400000L,5200+i,SPEND,title[i],i==1?"본인 (123＊)":"간편결제","카페","기존 메모",i==4?"test.other":PKG,"old/"+i});
+        }
+        db.execSQL("INSERT INTO tx_card VALUES(100,'','',1,0)");
+        db.setVersion(8);reopen();
+        tap(a,"본인123*");choose("신한카드");
+        assertTrue(((CheckBox)find(a.root,"같은 카드에 자동 적용")).isChecked());
+        assertNotNull(find(a.root,"신한카드 · 이 거래 포함 총 2건\n같은 출처의 새 본인123* 거래에도 적용해요."));
+        render(a,true,"issuerMaskedWide");render(a,false,"issuerMaskedCover");
+        tap(a,"변경 저장");reopen();
+        for(int i:new int[]{100,101}){
+            Entry e=a.db.find(i);assertEquals("신한카드",e.source);assertEquals("본인123*",e.cardTail);
+            assertEquals("기존 메모",e.memo);assertEquals(5200+i-100,e.amount);
+        }
+        for(int i:new int[]{102,103,104})assertEquals("간편결제",a.db.find(i).source);
+        assertTrue(MoneyListener.process(a,PKG,"next",new String[]{"본인123● 승인","8,200원 일시불 소담식당"},noon+300000));
+        assertEquals("신한카드",a.db.query(noon+300000,noon+300001).get(0).source);
+        assertEquals("신한카드",tx("본인123* 승인취소","8,200원 소담식당",noon+700000,PKG).source);
+        assertEquals("간편결제",tx("본인1234 승인","5,000원 한빛서점",noon+900000,PKG).source);
+        assertEquals("간편결제",tx("가족123* 승인","5,000원 한빛서점",noon+1000000,PKG).source);
+        assertEquals("현대카드",tx("현대카드 본인123* 승인","5,000원 한빛서점",noon+1100000,PKG).source);
+    }
+    @Test public void maskedPaymentColumnInExistingAndNewStatements()throws Exception{
+        String header="승인일,가맹점명,승인금액,이용카드\n";
+        String rows="2026-12-23,한빛서점,4900,본인123*\n2026-12-21,소담식당,8200,본인 123＊\n2026-12-20,다른상점,7900,가족123*\n";
+        History h=Statement.read(new ByteArrayInputStream((header+rows).getBytes("UTF-8")),a.current);
+        for(Entry e:h.items)a.db.save(e,false);
+        SQLiteDatabase db=a.db.getWritableDatabase();db.delete("tx_card",null,null);db.setVersion(8);reopen();
+        tap(a,"한빛서점");choose("삼성카드");tap(a,"변경 저장");
+        assertEquals("삼성카드",a.db.find(h.items.get(1).id).source);
+        assertEquals("가족123*",a.db.find(h.items.get(2).id).source);
+        assertEquals("간편결제",tx("본인123* 승인","4,300원 소담식당",noon,PKG).source);
+        History next=Statement.read(new ByteArrayInputStream((header+rows+"2026-12-22,모퉁이커피,5200,본인123*\n").getBytes("UTF-8")),a.current);
+        History.Plan plan=new History.Plan(next,a.db.raw(a.current));assertEquals(3,plan.known);
+        assertEquals(1,a.db.importSelected(plan,plan.chosen()));
+        assertEquals("삼성카드",a.db.query(noon-129600000L,noon-129600000L+1).get(0).source);
+    }
+    @Test public void maskedVariantsAmbiguityAndNonCardRejections(){
+        for(String s:new String[]{"본인123*","[본인 123＊]","신한카드 본인(123*) 승인","본인 123X 일시불",
+                "본인카드 123● 승인","KB 본인123• 이용","본인123* 12/23 09:15","본인123* 5,200원 승인","본인123* 본인123*"}){
+            assertEquals(s,"본인123*",CardHint.tail(s));
+        }
+        assertEquals("가족123*",CardHint.tail("삼성카드 가족123* 결제"));
+        assertEquals("본인12*3",CardHint.tail("본인12*3 승인"));
+        assertEquals("본인*123",CardHint.manual("본인 *123"));
+        assertEquals("123*",CardHint.tail("카드(123*) 승인"));
+        for(String s:new String[]{"본인12** 승인","본인123** 승인","카드 123*  카드 124*","계좌 123* 승인",
+                "본인123* 가족123*","승인번호 123* 승인","카드 123*-****-****-**88","본인123*원","본인123*4 승인",
+                "승인번호(123*) 승인","카드 1234-****-****-111* 승인","본인123*-4567 승인","전화 010-123*-5678"}){
+            assertEquals(s,"",CardHint.tail(s));
+        }
+        for(String s:new String[]{"123","12**","123**","본인***1","1111222233334444","주문123*","본인1234 승인"}){
+            assertEquals("",CardHint.manual(s));assertFalse(CardLinks.validTail(s));
+        }
+        Entry note=new Entry();note.memo="본인123*";note.name="서점";note.source="간편결제";
+        CardHint.fromFields(note);assertEquals("",note.cardTail);
+        assertNull(SmsInbox.parse("본인123* 승인 인증번호 123456 5,200원",noon,false));
+    }
+    @Test public void oldNotificationWithNoNumberCanBeRepairedWithoutChangingIdentity()throws Exception{
+        StatusBarNotification n=HistoryTest.notice(PKG,7,"결제 승인","5,200원 일시불 모퉁이커피",0,noon);
+        History old=MoneyListener.inspect(a,a.current,new StatusBarNotification[]{n},Collections.singleton(PKG),noon);
+        Entry e=old.items.get(0);assertEquals("",e.cardTail);a.db.save(e,false);
+        n.getNotification().extras.putString(Notification.EXTRA_SUB_TEXT,"본인123*");
+        History current=MoneyListener.inspect(a,a.current,new StatusBarNotification[]{n},Collections.singleton(PKG),noon);
+        assertEquals(e.signature,current.items.get(0).signature);
+        History.Plan plan=new History.Plan(current,a.db.raw(a.current));
+        assertEquals(1,plan.known);assertEquals(0,plan.chosen().size());assertEquals(1,plan.cardDetails.size());
+        assertEquals(1,CardLinks.recover(a.db,plan.cardDetails));assertEquals("본인123*",a.db.find(e.id).cardTail);
+    }
+    @Test public void selectMissingFromEditorAndRetainOnlyCheckedPurchases(){
+        Entry one=tx("카드 승인","5,200원 모퉁이커피",noon,PKG);
+        Entry two=tx("카드 승인","7,500원 한빛서점",noon-300000,PKG);
+        Entry other=tx("카드 승인","8,100원 소담식당",noon-500000,PKG);
+        Entry family=tx("가족123* 승인","1,200원 소담식당",noon-600000,PKG);
+        tx("카드 승인","9,800원 다른앱",noon-700000,"test.other");
+        tx("카드 승인","9,900원 다른달",noon-35*86400000L,PKG);
+        a.tab(0);tap(a,"모퉁이커피");choose("롯데카드");tap(a,"끝 4자리 입력  〉");
+        AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();
+        EditText f=(EditText)find(d.getWindow().getDecorView(),"카드 끝 4자리 입력");
+        f.setText("본인 123*");d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals("본인123*",a.edit.cardTail);
+        tap(a,"번호 없는 거래 직접 선택");d=ShadowAlertDialog.getLatestAlertDialog();
+        ListView rows=d.getListView();assertEquals(2,rows.getCount());assertFalse(rows.isItemChecked(0));
+        assertTrue(rows.getItemAtPosition(0).toString().contains("한빛서점"));
+        rows.performItemClick(rows.getAdapter().getView(0,null,rows),0,0);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertNotNull(find(a.root,"번호 없는 거래 직접 선택 · 1건"));
+        assertEquals("",a.db.find(two.id).cardTail);tap(a,"변경 저장");reopen();
+        for(long id:new long[]{one.id,two.id}){
+            assertEquals("본인123*",a.db.find(id).cardTail);assertEquals("롯데카드",a.db.find(id).source);
+        }
+        assertEquals("간편결제",a.db.find(other.id).source);assertEquals("",a.db.find(other.id).cardTail);
+        assertEquals("가족123*",a.db.find(family.id).cardTail);
+        assertEquals("롯데카드",tx("본인123* 승인","2,500원 한빛서점",noon+900000,PKG).source);
+    }
+    @Test public void smsAndMaskedBackupRoundTrip()throws Exception{
+        History h=new History(a.current,SmsInbox.SOURCE);
+        SmsInbox.add(h,"본인123* 승인 5,200원 모퉁이커피",noon,"sms",10);
+        SmsInbox.add(h,"[Web발신] 본인 123＊ 승인 8,800원 소담식당",noon-600000,"mms",12);
+        assertEquals(2,h.items.size());
+        for(Entry e:h.items)a.db.save(e,false);
+        a.tab(0);tap(a,"모퉁이커피");choose("하나카드");tap(a,"변경 저장");
+        assertEquals("하나카드",a.db.find(h.items.get(1).id).source);
+        char[] pw="test-only-082".toCharArray();ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        LedgerBackup.export(a.db,bytes,pw);clean(a);
+        LedgerBackup.apply(a.db,LedgerBackup.preview(a.db,new ByteArrayInputStream(bytes.toByteArray()),pw),false);
+        reopen();assertEquals("하나카드",CardLinks.rules(a.db).get("local.sms/본인123*").name);
+        assertEquals("본인123*",a.db.find(h.items.get(1).id).cardTail);
+        Entry paste=SmsInbox.paste("12/23 11:00 본인123* 승인 3,300원 한빛서점",a.current,a.today).items.get(0);
+        CardLinks.prepare(paste,CardLinks.rules(a.db),a.db.cards());assertEquals("하나카드",paste.source);
+    }
+    @Test public void excelRestoreAndLaterFileStayLinked()throws Exception{
+        long serial=a.today.toEpochDay()-LocalDate.of(1899,12,30).toEpochDay();
+        String xml="<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row>"+
+            "<c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c><c r=\"C1\" t=\"s\"><v>2</v></c>"+
+            "<c r=\"D1\" t=\"inlineStr\"><is><t>결제수단</t></is></c></row>"+
+            "<row><c r=\"A2\"><v>"+serial+"</v></c><c r=\"B2\" t=\"inlineStr\"><is><t>한빛서점</t></is></c>"+
+            "<c r=\"C2\"><v>5500</v></c><c r=\"D2\" t=\"inlineStr\"><is><t>본인123*</t></is></c></row></sheetData></worksheet>";
+        History x=Statement.read(HistoryTest.xlsx(xml),a.current);
+        Entry e=x.items.get(0);assertEquals("본인123*",e.cardTail);a.db.save(e,false);
+        a.db.getWritableDatabase().delete("tx_card",null,null);
+        char[] pw="test-restore".toCharArray();
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();LedgerBackup.export(a.db,bytes,pw);clean(a);
+        LedgerBackup.apply(a.db,LedgerBackup.preview(a.db,new ByteArrayInputStream(bytes.toByteArray()),pw),false);
+        assertEquals("본인123*",a.db.find(e.id).cardTail);
+        a.tab(0);tap(a,"한빛서점");choose("신한카드");tap(a,"변경 저장");
+        Entry future=Statement.read(HistoryTest.xlsx(xml.replace("5500","6000")),a.current).items.get(0);
+        CardLinks.prepare(future,CardLinks.rules(a.db),a.db.cards());assertEquals("신한카드",future.source);
+        LedgerBackup.export(a.db,new ByteArrayOutputStream(),pw);
+        assertEquals("신한카드",CardLinks.rules(a.db).get("@file/본인123*").name);
+    }
+    @Test public void missingWithoutMarkerIsAnExplicitOneOff(){
+        Entry one=tx("카드 승인","5,200원 모퉁이커피",noon,PKG);
+        Entry two=tx("카드 승인","7,500원 한빛서점",noon-300000,PKG);
+        Entry skip=tx("카드 승인","8,800원 소담식당",noon-500000,PKG);
+        a.tab(0);tap(a,"모퉁이커피");choose("삼성카드");tap(a,"번호 없는 거래 직접 선택");
+        AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();ListView list=d.getListView();
+        list.performItemClick(list.getAdapter().getView(0,null,list),0,0);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        tap(a,"변경 저장");reopen();
+        assertTrue(CardLinks.rules(a.db).isEmpty());assertTrue(a.db.find(two.id).issuerPinned);
+        assertEquals("삼성카드",a.db.find(one.id).source);assertEquals("삼성카드",a.db.find(two.id).source);
+        assertEquals("간편결제",a.db.find(skip.id).source);
+    }
     @Test public void suffixesAndRejectedNumbers(){
         for(String s:new String[]{"신한카드(0123)승인","카드 끝 4자리 0123 승인","[삼성카드] ****-0123 결제",
             "카드번호: 0123 승인","신용카드 0123 승인","현대카드 본인0123 승인","롯데(0123) 승인","카드승인 (0123)",
@@ -143,7 +300,7 @@ public class IssuerTest {
         History h=MoneyListener.inspect(a,a.current,new StatusBarNotification[]{sbn},Collections.singleton(PKG),noon);
         Entry before=new Entry(h.items.get(0));before.cardTail="";a.db.save(before,false);
         SQLiteDatabase db=a.db.getWritableDatabase();db.execSQL("DROP TRIGGER forget_card");db.execSQL("DROP TABLE tx_card");db.execSQL("DROP TABLE issuer_rule");db.setVersion(7);
-        reopen();assertEquals(8,a.db.getReadableDatabase().getVersion());assertEquals(5200,a.db.find(before.id).amount);
+        reopen();assertEquals(9,a.db.getReadableDatabase().getVersion());assertEquals(5200,a.db.find(before.id).amount);
         a.go("history");a.history.load(()->h);HistoryTest.waitForPage();
         assertEquals(1,a.history.plan.known);assertEquals(1,a.history.plan.cardDetails.size());assertEquals("",a.db.find(before.id).cardTail);
         tap(a,"기존 1건에 카드 정보 보완");HistoryTest.waitForPage();

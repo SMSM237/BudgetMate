@@ -97,6 +97,7 @@ final class SmsInbox {
         }
         boolean formatted=body.matches("(?is).*\\[\\s*web발신\\s*\\].*")||
             compact.matches(".*(카드승인|체크승인|일시불|할부|은행입금|은행출금|잔액|잔고|누적|가맹점).*");
+        if(!formatted&&compact.matches(".*(?:승인|결제완료|이용취소).*")&&CardHint.hasHolder(body))formatted=true;
         if(!pasted&&issuer.isEmpty()&&!formatted)return null;
         if(!pasted&&!formatted&&!compact.matches(".*(승인|이용취소|결제완료|출금|입금|이체완료|환불).*"))return null;
         if(!NoticeParser.MONEY.matcher(body).find()&&!issuer.isEmpty())

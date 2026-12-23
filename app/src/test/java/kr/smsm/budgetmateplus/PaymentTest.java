@@ -42,7 +42,7 @@ public class PaymentTest {
         Entry e=db.list(span).get(0);
         assertEquals(1,e.months);assertEquals(10,e.id);assertEquals(16500,e.amount);assertEquals("점심",e.memo);
         assertEquals("saved",e.signature);assertEquals("식비",db.labels().get("m/소담식당"));assertEquals(2000000,db.limit(span));
-        assertEquals(8,db.getReadableDatabase().getVersion());
+        assertEquals(9,db.getReadableDatabase().getVersion());
         db.close();Book.single=null;ctx.deleteDatabase("budget.db");
     }
     @Test public void datesAndExactWon(){

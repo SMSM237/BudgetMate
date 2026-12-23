@@ -20,7 +20,7 @@ final class Book extends SQLiteOpenHelper {
     }
     final SharedPreferences prefs;
     @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);LedgerBackup.finishPending(db,prefs);}
-    Book(Context c){super(c,"budget.db",null,8);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
+    Book(Context c){super(c,"budget.db",null,9);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
     static void addBilling(SQLiteDatabase db){
         db.execSQL("CREATE TABLE card_schedule(normalized TEXT PRIMARY KEY,name TEXT NOT NULL,pay_day INTEGER NOT NULL,close_day INTEGER NOT NULL)");
         for(String field:new String[]{"pay_day","close_day","first_bill","discount_type","discount_value","discount_cap"})
@@ -57,6 +57,7 @@ final class Book extends SQLiteOpenHelper {
         if(old<6&&target>=6)addBudgetIncome(db);
         if(old<7&&target>=7)addIncreases(db);
         if(old<8&&target>=8)CardLinks.create(db);
+        if(old<9&&target>=9)CardLinks.backfill(db);
     }
     Map<String,Billing.Card> cards(){
         Map<String,Billing.Card> out=new LinkedHashMap<>();
@@ -264,14 +265,14 @@ final class Book extends SQLiteOpenHelper {
         }finally{db.endTransaction();}
     }
     int saveAndRefresh(Entry t,boolean learn,Span span){
-        return saveAndRefresh(t,learn,span,false);
+        return saveAndRefresh(t,learn,span,false,Collections.emptySet());
     }
-    int saveAndRefresh(Entry t,boolean learn,Span span,boolean linkCard){
+    int saveAndRefresh(Entry t,boolean learn,Span span,boolean linkCard,Set<Long> extra){
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{
             save(t,learn);
             int n=span==null?0:refreshImported(span,t);
-            if(linkCard)n=CardLinks.link(this,t);
+            if(linkCard||!extra.isEmpty())n=(linkCard?CardLinks.link(this,t):0)+CardLinks.includeSelected(this,t,extra,linkCard);
             db.setTransactionSuccessful();return n;
         }finally{db.endTransaction();}
     }
@@ -298,6 +299,10 @@ final class Book extends SQLiteOpenHelper {
             if(t.first<1||t.first>Math.max(1,t.months)||t.rate<0||t.rate>10000||t.peer>0)throw new IllegalArgumentException();
             if(t.id>0&&t.peer<0){clearLink(db,t.id);t.peer=0;}
             if(t.amount<=0||t.amount>MAX||t.name.trim().isEmpty())throw new IllegalArgumentException();
+            if(CardLinks.LOCAL.equals(CardLinks.origin(t))){
+                CardHint.fromFields(t);
+                if(t.id==0&&!t.cardTail.isEmpty())CardLinks.prepare(t,CardLinks.rules(this),cards());
+            }
             ContentValues v=new ContentValues();
             if(!t.advances.isEmpty())Repayments.schedule(t,prefs.getInt("start",1));
             if(t.kind!=SPEND)Billing.clear(t);

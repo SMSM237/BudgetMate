@@ -1,4 +1,4 @@
-BudgetMate 0.8.1
+BudgetMate 0.8.2
 Copyright (c) 2026 SMSM
 
 multilingual-e5-small by intfloat, MIT license

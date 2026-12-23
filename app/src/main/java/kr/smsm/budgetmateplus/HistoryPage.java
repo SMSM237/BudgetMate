@@ -261,7 +261,7 @@ final class HistoryPage {
         if(data.invalid>0)captions.add("인식 불가 "+data.invalid+"건");
         if(!captions.isEmpty()){a.message(c,String.join("  ·  ",captions));a.space(c,8);}
         if(!plan.cardDetails.isEmpty()){
-            a.message(c,"같은 시각과 금액으로 이미 저장된 거래에서 카드 끝 4자리를 찾았어요. 연결한 카드사가 있으면 함께 적용하며, 거래를 추가하지 않아요.");
+            a.message(c,"같은 시각과 금액으로 이미 저장된 거래에서 카드 번호 표시를 찾았어요. 연결한 카드사가 있으면 함께 적용하며, 거래를 추가하지 않아요.");
             a.space(c,9);
             a.full(c,a.button("기존 "+plan.cardDetails.size()+"건에 카드 정보 보완",true,this::recoverCards));
             a.space(c,12);

@@ -20,7 +20,7 @@ final class MessageImport {
         Span span=owner.range();
         if(SmsInbox.allowed(a)){scan(span);return;}
         new AlertDialog.Builder(a).setTitle("받은 문자에서 거래를 찾을까요?")
-            .setMessage("문자 읽기 권한을 허용하면 앱이 문자함을 읽을 수 있어요. 예산메이트는 이 버튼을 누를 때만 "+span.title()+"에 받은 문자에서 거래를 찾아요.\n\n문자 원문과 발신 번호는 저장하지 않아요. 선택한 내역의 날짜, 금액, 사용처, 금융사와 확인된 카드 끝 4자리 등만 기기에 저장해요.")
+            .setMessage("문자 읽기 권한을 허용하면 앱이 문자함을 읽을 수 있어요. 예산메이트는 이 버튼을 누를 때만 "+span.title()+"에 받은 문자에서 거래를 찾아요.\n\n문자 원문과 발신 번호는 저장하지 않아요. 선택한 내역의 날짜, 금액, 사용처, 금융사와 카드 끝 4자리와 가려진 경우 본인·가족 표시 등을 기기에 저장해요.")
             .setNegativeButton("취소",null).setNeutralButton("직접 붙여넣기",(d,i)->paste())
             .setPositiveButton("권한 요청",(d,i)->{
                 if(!a.page.equals("history"))return;
