@@ -161,6 +161,7 @@ final class Statement {
         if(!own&&NoticeParser.INTERNAL.matcher(LocalAI.norm(e.name)+label).find())e.kind=MOVE;
         e.source=text(get(r,source),44);if(e.source.isEmpty()&&!own)e.source=card?"카드 내역":"거래 파일";
         e.memo=text(get(r,memo),250);
+        if(card&&!own&&(e.kind==SPEND||e.kind==REFUND))e.cardState=CardHint.issuer(e.source,e.source).isEmpty()?CARD_PENDING:CARD_SET;
         if(!own&&e.kind==SPEND&&NoticeParser.installmentSettlement(e.name+" "+label+" "+get(r,method),e.source)){
             e.kind=MOVE;
             if(e.memo.isEmpty())e.memo=e.name;
@@ -204,7 +205,10 @@ final class Statement {
         }
         else if(e.kind==SAVING)e.category="저축";
         else if(e.kind==MOVE)e.category="이체";
-        else if(Arrays.asList(CATS).contains(get(r,category)))e.category=get(r,category);
+        else{
+            String cat=get(r,category).replace('/','·').replace('ㆍ','·').replace('／','·');
+            if(Arrays.asList(CATS).contains(cat))e.category=cat;
+        }
         return e;
     }
 }

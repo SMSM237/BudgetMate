@@ -125,7 +125,7 @@ public class IncreaseTest {
     @Test public void existingBudgetUnaffectedBySchemaUpgrade(){
         add(a,"서점",20500,"교육","한빛카드",SPEND,10,30,1);
         SQLiteDatabase db=a.db.getWritableDatabase();db.execSQL("DROP TABLE budget_increase");db.setVersion(6);
-        reopen();assertEquals(9,a.db.getReadableDatabase().getVersion());
+        reopen();assertEquals(10,a.db.getReadableDatabase().getVersion());
         assertEquals(0,a.db.increase(a.period));assertEquals(1500000,a.db.allowance(a.period));assertEquals(20500,summary().spent);
         for(long invalid:new long[]{-1,MAX+1}){
             try{a.db.saveBudget(a.period,a.today,1000000,invalid);fail();}catch(IllegalArgumentException expected){}

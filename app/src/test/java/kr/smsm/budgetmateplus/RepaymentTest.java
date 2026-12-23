@@ -158,7 +158,7 @@ public class RepaymentTest {
         old.execSQL("INSERT INTO tx VALUES(2,?,10000,0,'무지개','카드','미분류','','','file:two',0,1,1,0,0)",new Object[]{at(2026,12,12)});
         old.execSQL("INSERT INTO tx VALUES(3,?,23000,0,'무지개','카드','건강','','','file:three',0,1,1,0,0)",new Object[]{at(2026,12,15)});
         old.setVersion(3);old.close();
-        Book db=Book.open(ctx);assertEquals(9,db.getReadableDatabase().getVersion());
+        Book db=Book.open(ctx);assertEquals(10,db.getReadableDatabase().getVersion());
         Entry saved=db.find(1);
         assertEquals(5,saved.first);assertEquals(1200,saved.rate);assertTrue(saved.advances.isEmpty());
         assertEquals(1,db.refreshImported(month(YearMonth.of(2026,12),1),null));

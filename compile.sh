@@ -8,7 +8,7 @@ J="${ANDROID_JAR:-$ANDROID_HOME/platforms/android-37/android.jar}"
 [ -e "$T/aapt2" ] || T="$ANDROID_HOME/build-tools/android-37.0"
 MODE="${1:---dev}"
 MANIFEST=app/src/main/AndroidManifest.xml
-VERSION=0.8.2
+VERSION=0.8.3
 APK="build/BudgetMate-$VERSION.apk"
 CERT=5ddd6f0bdc76609baf0fba03c0d479170f223bee0b26095734e80dcbb7ff4235
 mkdir -p build

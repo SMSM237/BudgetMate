@@ -177,7 +177,7 @@ public class IncomeTest {
         SQLiteDatabase old=a.db.getWritableDatabase();
         old.execSQL("DROP TABLE budget_increase");old.execSQL("ALTER TABLE tx DROP COLUMN budget_income");old.setVersion(5);
         a.db.close();Book.single=null;a.db=Book.open(a);
-        assertEquals(9,a.db.getReadableDatabase().getVersion());
+        assertEquals(10,a.db.getReadableDatabase().getVersion());
         assertEquals(375000,sum().income);assertEquals(55000,sum().spent);
         assertEquals(1500000,a.db.limit(a.period));assertEquals(1,a.db.cards().size());
         assertEquals(0,sum().extra);assertFalse(a.db.find(dep.id).addToBudget);

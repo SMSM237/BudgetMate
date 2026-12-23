@@ -6,12 +6,11 @@ import android.database.sqlite.SQLiteDatabase;
 import java.util.*;
 import static kr.smsm.budgetmateplus.Ledger.*;
 
-/** Source is editable. Matching always uses the original notification channel,
- * card suffix and (when present) the independently detected issuer. */
+/** Match card markers independently of editable payment labels and categories. */
 final class CardLinks {
     static final String SMS="local.sms",FILE="@file",LOCAL="@entry";
     static void create(SQLiteDatabase db){
-        db.execSQL("CREATE TABLE IF NOT EXISTS tx_card(tx_id INTEGER PRIMARY KEY,tail TEXT NOT NULL,issuer TEXT NOT NULL,pinned INTEGER NOT NULL,auto_bill INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS tx_card(tx_id INTEGER PRIMARY KEY,tail TEXT NOT NULL,issuer TEXT NOT NULL,pinned INTEGER NOT NULL,auto_bill INTEGER NOT NULL,card_state INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX IF NOT EXISTS by_card_tail ON tx_card(tail)");
         db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_card AFTER DELETE ON tx BEGIN DELETE FROM tx_card WHERE tx_id=OLD.id; END");
         db.execSQL("CREATE TABLE IF NOT EXISTS issuer_rule(scope TEXT PRIMARY KEY,name TEXT NOT NULL,issuer TEXT NOT NULL)");
@@ -28,11 +27,21 @@ final class CardLinks {
     }
     static boolean eligible(Entry e){
         if(e.signature==null||e.peer>0||e.kind!=SPEND&&e.kind!=REFUND&&e.kind!=HOLD)return false;
-        if(e.signature.startsWith("file:")||e.pkg==null||e.pkg.isEmpty())return validTail(e.cardTail);
+        if(e.signature.startsWith("file:")||e.pkg==null||e.pkg.isEmpty())return validTail(e.cardTail)||e.cardState!=CARD_UNKNOWN;
         return e.pkg.matches("[a-zA-Z0-9_.]{1,255}");
     }
     static String channel(String pkg){
-        return pkg.equals("local.mms")||pkg.equals("local.paste")?SMS:pkg;
+        if(pkg==null||pkg.isEmpty())return LOCAL;
+        switch(pkg){
+            case "local.mms":case "local.paste":case "com.google.android.apps.messaging":
+            case "com.samsung.android.messaging":case "com.android.mms":return SMS;
+            default:return pkg;
+        }
+    }
+    static boolean live(String origin){return !FILE.equals(origin)&&!LOCAL.equals(origin);}
+    static boolean compatible(String first,String second){
+        first=channel(first);second=channel(second);
+        return first.equals(second)||live(first)&&live(second)&&(SMS.equals(first)||SMS.equals(second));
     }
     static String scope(Entry e){
         return eligible(e)&&validTail(e.cardTail)?origin(e)+"/"+e.cardTail:"";
@@ -50,7 +59,7 @@ final class CardLinks {
         String channel(){return scope.substring(0,scope.indexOf('/'));}
         String tail(){return scope.substring(scope.indexOf('/')+1);}
         boolean matches(Entry e){
-            if(e.issuerPinned||!scope.equals(scope(e)))return false;
+            if(e.issuerPinned||!tail().equals(e.cardTail)||!eligible(e)||!compatible(channel(),origin(e)))return false;
             return acceptsIssuer(e.issuerHint);
         }
         boolean acceptsIssuer(String hint){
@@ -74,14 +83,14 @@ final class CardLinks {
         book.getWritableDatabase().delete("issuer_rule","scope=? AND name=? AND issuer=?",new String[]{rule.scope,rule.name,rule.issuer});
     }
     static void write(SQLiteDatabase db,Entry e){
-        if(!eligible(e)||e.cardTail.isEmpty()&&e.issuerHint.isEmpty()&&!e.issuerPinned&&!e.autoBill){
+        if(!eligible(e)||e.cardState==CARD_UNKNOWN&&e.cardTail.isEmpty()&&e.issuerHint.isEmpty()&&!e.issuerPinned&&!e.autoBill){
             if(e.id>0)db.delete("tx_card","tx_id=?",new String[]{""+e.id});
             return;
         }
         if(!e.cardTail.isEmpty()&&!validTail(e.cardTail))throw new IllegalArgumentException("suffix");
         ContentValues v=new ContentValues();
         v.put("tx_id",e.id);v.put("tail",e.cardTail);v.put("issuer",e.issuerHint);
-        v.put("pinned",e.issuerPinned?1:0);v.put("auto_bill",e.autoBill?1:0);
+        v.put("card_state",e.cardState);v.put("pinned",e.issuerPinned?1:0);v.put("auto_bill",e.autoBill?1:0);
         if(db.insertWithOnConflict("tx_card",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException();
     }
     // Run in the upgrade/restore transaction. Only enrich missing metadata.
@@ -91,7 +100,7 @@ final class CardLinks {
         while(true){
             List<Entry> found=new ArrayList<>();
             int seen=0;
-            try(Cursor c=db.rawQuery("SELECT id,kind,title,source,pkg,signature,issuer,pinned,auto_bill FROM tx "+
+            try(Cursor c=db.rawQuery("SELECT id,kind,title,source,pkg,signature,issuer,pinned,auto_bill,card_state FROM tx "+
                     "LEFT JOIN tx_card ON id=tx_id WHERE id>? AND peer<=0 AND kind IN (0,3,4) "+
                     "AND (tail IS NULL OR tail='') AND (title GLOB '*[0-9]*' OR source GLOB '*[0-9]*') "+
                     "ORDER BY id LIMIT 256",new String[]{""+last})){
@@ -100,7 +109,7 @@ final class CardLinks {
                     Entry e=new Entry();e.id=last;e.kind=c.getInt(1);e.name=c.getString(2);e.source=c.getString(3);
                     e.pkg=c.getString(4);e.signature=c.getString(5);
                     if(!c.isNull(6))e.issuerHint=c.getString(6);
-                    e.issuerPinned=c.getInt(7)!=0;e.autoBill=c.getInt(8)!=0;
+                    e.issuerPinned=c.getInt(7)!=0;e.autoBill=c.getInt(8)!=0;e.cardState=c.getInt(9);
                     CardHint.fromFields(e);
                     if(!e.cardTail.isEmpty()&&eligible(e))found.add(e);
                 }
@@ -109,8 +118,14 @@ final class CardLinks {
             if(seen<256)return;
         }
     }
+    // v0.8.2 sometimes pinned a confirmed category during card recovery.
+    // Clear only placeholders that could never have been chosen as issuer names.
+    static void repairLegacyPins(SQLiteDatabase db){
+        db.execSQL("UPDATE tx_card SET pinned=0,card_state=1 WHERE card_state=0 AND pinned=1 AND tail<>'' "+
+            "AND tx_id IN (SELECT id FROM tx WHERE confirmed=1 AND source IN ('','문자','카드 내역','카드','거래 파일','직접 입력'))");
+    }
     static void assign(Entry e,String name,Map<String,Billing.Card> cards){
-        e.source=name;
+        e.source=name;e.cardState=validName(name)?CARD_SET:CARD_PENDING;
         // Never recalculate a manual first bill, a user's schedule or a prepayment.
         if(e.kind!=SPEND||e.firstBill!=0||!e.advances.isEmpty()||Billing.assigned(e)&&!e.autoBill)return;
         Billing.Card card=cards.get(Billing.key(name));
@@ -118,43 +133,59 @@ final class CardLinks {
         else if(e.autoBill){e.payDay=e.closeDay=0;e.autoBill=false;}
     }
     static void prepare(Entry e,Map<String,Rule> rules,Map<String,Billing.Card> cards){
-        Rule rule=rules.get(scope(e));
-        if(rule!=null&&rule.matches(e))assign(e,rule.name,cards);
+        Rule rule=resolve(e,rules);
+        if(rule!=null)assign(e,rule.name,cards);
         boolean unassigned=!Billing.assigned(e);
         Billing.defaults(e,cards);
         if(unassigned&&Billing.assigned(e)&&eligible(e)&&!e.cardTail.isEmpty())e.autoBill=true;
     }
-    // Count by issuer for the preview. Do not decode the whole transaction
-    // history every time the user types one more letter into the source field.
+    // Exact per-source rules take precedence. Otherwise a text message may
+    // match an app, or vice versa, only if the matching rules agree.
+    static Rule resolve(Entry e,Map<String,Rule> rules){
+        if(e.issuerPinned||e.cardTail.isEmpty()||rules.isEmpty())return null;
+        Rule local=rules.get(scope(e));
+        if(local!=null)return local.matches(e)?local:null;
+        Rule found=null;
+        for(Rule r:rules.values()){
+            if(!r.matches(e))continue;
+            if(found!=null&&!Billing.key(found.name).equals(Billing.key(r.name)))return null;
+            found=r;
+        }
+        return found;
+    }
     static final class Matches {
-        final String where;
+        final String where="id<>? AND tail=? AND pinned=0 AND peer<=0 AND kind IN (0,3,4)";
         final String[] args;
         final Rule rule;
         Matches(Entry seed,Rule rule){
-            this.rule=rule;
-            String channel=rule.channel();
-            String filter;boolean byPackage=false;
-            switch(channel){
-                case FILE:filter="signature LIKE 'file:%'";break;
-                case LOCAL:filter="signature NOT LIKE 'file:%' AND COALESCE(pkg,'')=''";break;
-                case SMS:filter="signature NOT LIKE 'file:%' AND pkg IN ('local.sms','local.mms','local.paste')";break;
-                default:filter="signature NOT LIKE 'file:%' AND pkg=?";byPackage=true;
-            }
-            where="id<>? AND tail=? AND pinned=0 AND peer<=0 AND kind IN (0,3,4) AND "+filter;
-            args=byPackage?new String[]{""+seed.id,rule.tail(),channel}:new String[]{""+seed.id,rule.tail()};
+            this.rule=rule;args=new String[]{""+seed.id,rule.tail()};
+        }
+        boolean include(Entry e,Map<String,Rule> rules){
+            if(!rule.matches(e))return false;
+            Rule active=resolve(e,rules);
+            return active!=null&&Billing.key(rule.name).equals(Billing.key(active.name));
         }
         int count(Book book){
+            Map<String,Rule> rules=rules(book);rules.put(rule.scope,rule);
             int n=0;
-            try(Cursor c=book.getReadableDatabase().rawQuery("SELECT issuer,COUNT(*) FROM tx_card JOIN tx ON id=tx_id WHERE "+where+" GROUP BY issuer",args)){
-                while(c.moveToNext())if(rule.acceptsIssuer(c.getString(0)))n+=c.getInt(1);
+            // Preview uses the same resolver as the write, grouped by origin and issuer.
+            try(Cursor c=book.getReadableDatabase().rawQuery(
+                    "SELECT pkg,substr(signature,1,5)='file:' AS from_file,issuer,COUNT(*) FROM tx_card JOIN tx ON id=tx_id "+
+                    "WHERE "+where+" GROUP BY pkg,from_file,issuer",args)){
+                while(c.moveToNext()){
+                    Entry e=new Entry();e.pkg=c.getString(0);e.signature=c.getInt(1)!=0?"file:":"";
+                    e.cardTail=rule.tail();e.issuerHint=c.getString(2);
+                    if(include(e,rules))n+=c.getInt(3);
+                }
             }
             return n;
         }
         List<Entry> rows(Book book){
-            List<Entry> others=book.read(where,args);others.removeIf(e->!rule.matches(e));return others;
+            Map<String,Rule> rules=rules(book);rules.put(rule.scope,rule);
+            List<Entry> others=book.read(where,args);others.removeIf(e->!include(e,rules));return others;
         }
     }
-    private static void update(SQLiteDatabase db,Entry e){
+    static void update(SQLiteDatabase db,Entry e){
         ContentValues v=new ContentValues();v.put("source",e.source);v.put("pay_day",e.payDay);v.put("close_day",e.closeDay);
         if(db.update("tx",v,"id=?",new String[]{""+e.id})!=1)throw new IllegalStateException();
         write(db,e);
@@ -173,7 +204,9 @@ final class CardLinks {
     }
     private static boolean unmarkedMatch(Entry seed,Entry row){
         if(row.id==seed.id||row.issuerPinned||row.peer>0||!row.cardTail.isEmpty()||
-           row.kind!=SPEND&&row.kind!=REFUND||!origin(seed).equals(origin(row))||!eligible(row))return false;
+           row.kind!=SPEND&&row.kind!=REFUND||!compatible(origin(seed),origin(row))||!eligible(row))return false;
+        if(!origin(seed).equals(origin(row))&&row.cardState!=CARD_PENDING&&row.issuerHint.isEmpty()&&
+            !row.source.matches("카드|신용카드|체크카드|카드 내역|카드 결제|간편결제"))return false;
         String issuer=seed.issuerHint.isEmpty()?seed.source:seed.issuerHint;
         return row.issuerHint.isEmpty()||Billing.key(row.issuerHint).equals(Billing.key(issuer));
     }
@@ -212,9 +245,12 @@ final class CardLinks {
                 Entry row=book.find(pair.getKey()),sample=pair.getValue();
                 if(row==null||!recoverable(row,sample))continue;
                 row.cardTail=sample.cardTail;row.issuerHint=sample.issuerHint;
-                if(row.confirmed&&!Billing.key(row.source).equals(Billing.key(sample.source)))row.issuerPinned=true;
-                Rule rule=rules.get(scope(row));
-                if(rule!=null&&rule.matches(row))assign(row,rule.name,cards);
+                // confirmed protects classification only. A manual issuer has its own pin.
+                Rule rule=resolve(row,rules);
+                if(rule!=null)assign(row,rule.name,cards);
+                else if(!row.issuerPinned&&row.cardState!=CARD_SET&&!row.issuerHint.isEmpty())
+                    assign(row,row.issuerHint,cards);
+                else if(row.cardState==CARD_UNKNOWN)row.cardState=CARD_PENDING;
                 update(db,row);n++;
             }
             db.setTransactionSuccessful();return n;

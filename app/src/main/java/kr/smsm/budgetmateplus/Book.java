@@ -20,7 +20,7 @@ final class Book extends SQLiteOpenHelper {
     }
     final SharedPreferences prefs;
     @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);LedgerBackup.finishPending(db,prefs);}
-    Book(Context c){super(c,"budget.db",null,9);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
+    Book(Context c){super(c,"budget.db",null,10);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
     static void addBilling(SQLiteDatabase db){
         db.execSQL("CREATE TABLE card_schedule(normalized TEXT PRIMARY KEY,name TEXT NOT NULL,pay_day INTEGER NOT NULL,close_day INTEGER NOT NULL)");
         for(String field:new String[]{"pay_day","close_day","first_bill","discount_type","discount_value","discount_cap"})
@@ -57,7 +57,13 @@ final class Book extends SQLiteOpenHelper {
         if(old<6&&target>=6)addBudgetIncome(db);
         if(old<7&&target>=7)addIncreases(db);
         if(old<8&&target>=8)CardLinks.create(db);
+        if(old<10&&target>=10){
+            try(Cursor c=db.rawQuery("SELECT * FROM tx_card LIMIT 0",null)){
+                if(c.getColumnIndex("card_state")<0)db.execSQL("ALTER TABLE tx_card ADD COLUMN card_state INTEGER NOT NULL DEFAULT 0");
+            }
+        }
         if(old<9&&target>=9)CardLinks.backfill(db);
+        if(old<10&&target>=10)CardLinks.repairLegacyPins(db);
     }
     Map<String,Billing.Card> cards(){
         Map<String,Billing.Card> out=new LinkedHashMap<>();
@@ -163,19 +169,19 @@ final class Book extends SQLiteOpenHelper {
     }
     List<Entry> read(String where,String[] args){
         List<Entry> list=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT tx.*,tail,issuer,pinned,auto_bill FROM tx LEFT JOIN tx_card ON tx_card.tx_id=tx.id WHERE "+where+" ORDER BY stamp DESC,id DESC",args)){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT tx.*,tail,issuer,pinned,auto_bill,card_state FROM tx LEFT JOIN tx_card ON tx_card.tx_id=tx.id WHERE "+where+" ORDER BY stamp DESC,id DESC",args)){
             while(c.moveToNext()){
                 Entry t=new Entry();
                 t.id=c.getLong(0);t.at=c.getLong(1);t.amount=c.getLong(2);t.kind=c.getInt(3);
-                t.name=c.getString(4);t.source=c.getString(5);t.category=c.getString(6);
-                t.memo=c.getString(7);t.pkg=c.getString(8);t.signature=c.getString(9);t.confirmed=c.getInt(10)==1;t.months=c.getInt(11);t.first=c.getInt(12);t.rate=c.getInt(13);t.peer=c.getLong(14);
+                t.name=c.getString(4);t.source=c.isNull(5)?"":c.getString(5);t.category=c.isNull(6)?UN:c.getString(6);
+                t.memo=c.isNull(7)?"":c.getString(7);t.pkg=c.isNull(8)?"":c.getString(8);t.signature=c.isNull(9)?"":c.getString(9);t.confirmed=c.getInt(10)==1;t.months=c.getInt(11);t.first=c.getInt(12);t.rate=c.getInt(13);t.peer=c.getLong(14);
                 t.autoCategory=c.getInt(15)!=0;t.advances=Repayments.decode(c.getString(16));
                 t.payDay=c.getInt(17);t.closeDay=c.getInt(18);t.firstBill=c.getLong(19);t.discountType=c.getInt(20);
                 t.discountValue=c.getLong(21);t.discountCap=c.getLong(22);t.keepBilling=true;
                 t.addToBudget=c.getInt(23)!=0;
                 if(!c.isNull(24)){
                     t.cardTail=c.getString(24);t.issuerHint=c.getString(25);
-                    t.issuerPinned=c.getInt(26)!=0;t.autoBill=c.getInt(27)!=0;
+                    t.issuerPinned=c.getInt(26)!=0;t.autoBill=c.getInt(27)!=0;t.cardState=c.getInt(28);
                 }
                 list.add(t);
             }

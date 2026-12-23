@@ -95,6 +95,7 @@ final class CardHint {
         e.cardTail=tail(raw);
         if(!card&&e.cardTail.isEmpty()&&!raw.contains("카드"))return;
         e.issuerHint=issuer(prefix,e.source);
+        e.cardState=e.issuerHint.isEmpty()?CARD_PENDING:CARD_SET;
         // Keep the original app package on Entry even when a wallet names the issuer.
         if(!e.issuerHint.isEmpty()&&ISSUER.matcher(e.issuerHint).matches())e.source=e.issuerHint;
     }

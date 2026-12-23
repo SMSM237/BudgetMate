@@ -28,7 +28,8 @@ final class IssuerEditor {
     boolean linking(){
         return changed()&&apply&&!CardLinks.scope(a.edit).isEmpty()&&CardLinks.validName(a.edit.source.trim());
     }
-    void choose(){
+    void choose(){choose(this::select);}
+    void choose(java.util.function.Consumer<String> onPick){
         LinkedHashMap<String,String> names=new LinkedHashMap<>();
         List<String> labels=new ArrayList<>();
         for(Billing.Card card:a.db.cards().values()){
@@ -42,7 +43,7 @@ final class IssuerEditor {
         labels.add("직접 입력");
         List<String> options=new ArrayList<>(names.values());
         new AlertDialog.Builder(a).setTitle("카드사 지정").setItems(labels.toArray(new String[0]),(dialog,i)->{
-            if(i<options.size())select(options.get(i));else custom();
+            if(i<options.size())onPick.accept(options.get(i));else custom(onPick);
         }).setNegativeButton("취소",null).show();
     }
     void select(String name){
@@ -50,7 +51,7 @@ final class IssuerEditor {
         extra.clear();CardLinks.assign(a.edit,name,a.db.cards());selected=true;
         a.hide();a.show();
     }
-    void custom(){
+    void custom(java.util.function.Consumer<String> onPick){
         LinearLayout box=a.col();a.pad(box,22,10);
         EditText name=a.full(box,a.field("","카드사 또는 등록한 별칭",false));
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(44)});
@@ -60,7 +61,7 @@ final class IssuerEditor {
         dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String s=name.getText().toString().trim();
             if(!CardLinks.validName(s)){name.setError("카드사 이름이나 별칭을 입력하세요.");return;}
-            dialog.dismiss();select(s);
+            dialog.dismiss();onPick.accept(s);
         });a.focus(name);
     }
     void enterTail(){
@@ -86,11 +87,11 @@ final class IssuerEditor {
         String[] labels=new String[rows.size()];boolean[] checked=new boolean[rows.size()];
         for(int i=0;i<rows.size();i++){
             Entry e=rows.get(i);
-            labels[i]=md(e.date())+" "+e.time().format(DATES.time)+"  ·  "+e.signed()+"\n"+e.name+"  ·  "+e.source;
+            labels[i]=md(e.date())+" "+e.time().format(DATES.time)+"  ·  "+e.signed()+"\n"+e.name+"  ·  "+channel(a,CardLinks.origin(e))+"  ·  "+e.source;
             checked[i]=extra.contains(e.id);
         }
         String card=a.edit.cardTail.isEmpty()?a.edit.source:a.edit.cardTail;
-        new AlertDialog.Builder(a).setTitle(card+" · 해당 거래만 선택\n같은 예산 기간 · 같은 출처")
+        new AlertDialog.Builder(a).setTitle(card+" · 해당 거래만 선택\n같은 예산 기간 · 문자와 앱 알림")
             .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
             .setNegativeButton("취소",null).setPositiveButton("선택 완료",(d,b)->{
                 extra.clear();
@@ -116,14 +117,15 @@ final class IssuerEditor {
         a.press(info,this::enterTail);info.setMinimumHeight(a.dp(44));
         TextView pick=a.fit(line,a.chip("카드사 지정",INK,a.pale));pick.setMinHeight(a.dp(41));a.press(pick,this::choose);
         LinearLayout below=a.full(panel,a.col());
-        CardLinks.Rule current=CardLinks.rules(a.db).get(CardLinks.scope(e));
+        CardLinks.Rule current=CardLinks.resolve(e,CardLinks.rules(a.db));
+        boolean live=CardLinks.live(CardLinks.origin(e));
         Runnable refresh=()->{
             below.removeAllViews();
             if(!changed()){
                 if(current!=null&&current.matches(e)){
                     a.space(below,5);a.message(below,current.name+" 자동 지정 중");
                 }else if(!e.cardTail.isEmpty()){
-                    a.space(below,5);a.message(below,"같은 출처에서 카드 표시가 일치하는 거래에 적용해요.");
+                    a.space(below,5);a.message(below,live?"문자와 앱 알림의 카드 표시가 같으면 함께 적용해요.":"같은 출처의 카드 표시가 일치하면 함께 적용해요.");
                 }
                 return;
             }
@@ -143,7 +145,7 @@ final class IssuerEditor {
                 if(!apply){a.message(below,"이 거래만 변경하고 기존 자동 지정 규칙은 유지해요.");return;}
                 int n=1+new CardLinks.Matches(e,new CardLinks.Rule(e)).count(a.db)+extra.size();
                 String prior=current!=null&&!current.name.equals(e.source.trim())?"기존 "+current.name+" 규칙을 바꿔요. ":"";
-                a.message(below,prior+e.source.trim()+" · 이 거래 포함 총 "+fmt(n)+"건\n같은 출처의 새 "+e.cardTail+" 거래에도 적용해요.");
+                a.message(below,prior+e.source.trim()+" · 이 거래 포함 총 "+fmt(n)+"건\n"+(live?"문자와 앱 알림의 ":"같은 출처의 ")+e.cardTail+" 거래에도 적용해요.");
             }else{
                 a.space(below,6);
                 a.message(below,(extra.isEmpty()?"이 거래만 바뀌어요.":"직접 고른 거래까지 총 "+(1+extra.size())+"건을 변경해요.")+
@@ -162,13 +164,13 @@ final class IssuerEditor {
         if(rules.isEmpty())return;
         LinearLayout box=a.card(a.second);
         a.heading(box,"카드사 자동 지정 "+rules.size()+"개",null);a.space(box,8);
-        a.message(box,"같은 출처의 거래에서 카드 표시가 일치할 때 적용해요. 가려진 자리와 본인·가족 구분도 확인해요.");
+        a.message(box,"문자와 앱 알림의 카드 표시가 일치하면 함께 적용해요. 다른 카드사가 확인된 내역은 그대로 둬요.");
         for(CardLinks.Rule r:rules.values()){
             a.space(box,8);a.line(box);a.space(box,8);
             LinearLayout row=a.full(box,a.row());
             LinearLayout text=a.flex(row,a.col());
             a.full(text,a.one(r.name,15,INK,true));a.space(text,5);
-            a.full(text,a.one(channel(a,r.channel())+"  ·  "+description(r.tail()),13,SUB,false));
+            a.full(text,a.one(channel(a,r.channel())+(CardLinks.live(r.channel())?(CardLinks.channel(r.channel()).equals(CardLinks.SMS)?" + 앱 알림":" + 문자"):"")+"  ·  "+description(r.tail()),13,SUB,false));
             TextView remove=a.fit(row,a.chip("해제",RED,FAINT));remove.setMinHeight(a.dp(42));
             remove.setContentDescription(r.name+(r.tail().contains("*")?" ":" 끝 ")+r.tail()+" 자동 지정 해제");
             a.press(remove,()->new AlertDialog.Builder(a).setTitle("자동 지정을 해제할까요?")

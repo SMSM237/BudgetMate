@@ -102,7 +102,11 @@ public class BackupTest {
         assertThrows(GeneralSecurityException.class,()->LedgerBackup.preview(a.db,new ByteArrayInputStream(b),"incorrect".toCharArray()));
         assertThrows(GeneralSecurityException.class,()->load(Arrays.copyOf(b,b.length-1)));
         b[b.length/2]^=1;assertThrows(GeneralSecurityException.class,()->load(b));
-        b[3]^=1;assertThrows(IOException.class,()->load(b));verifySettings();assertNotNull(a.db.find(e.id));
+        b[b.length/2]^=1;
+        // A forged but supported version must fail authentication. An unknown version
+        // must be rejected while reading the header, before any restore is attempted.
+        b[3]=2;assertThrows(GeneralSecurityException.class,()->load(b));
+        b[3]=0;assertThrows(IOException.class,()->load(b));verifySettings();assertNotNull(a.db.find(e.id));
     }
     @Test public void arrivalAfterPreviewBlocksOverwrite()throws Exception{
         seed();LedgerBackup.Preview p=load(backup());

@@ -55,6 +55,7 @@ public class MainActivity extends BaseScreen {
     final BillingPage billing=new BillingPage(this);
     final CardPage cards=new CardPage(this);
     final IssuerEditor issuer=new IssuerEditor(this);
+    final ReviewPage review=new ReviewPage(this);
     private boolean isForm(){return Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","test","settings","search","model","history","backup","legacy").contains(page);}
     private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
@@ -111,6 +112,7 @@ public class MainActivity extends BaseScreen {
         switch(page){
             case "home":home();break;
             case "list":listPage(false);break;
+            case "review":review.draw();break;
             case "group":listPage(true);break;
             case "stats":stats();break;
             case "search":searchPage();break;
@@ -260,6 +262,11 @@ public class MainActivity extends BaseScreen {
             TextView waiting=fit(head,chip("확인 대기 "+s.pending+"건",0xff94530c,0xfffff1ce));
             press(waiting,()->group("확인 대기",period,"",-1,true));
         }
+        if(!s.items.isEmpty()){
+            space(head,5);
+            TextView organize=fit(head,chip("거래 정리",primary,pale));
+            organize.setMinHeight(dp(37));press(organize,review::open);
+        }
         if(s.items.isEmpty()){
             space(c,13);
             if(period.has(today)){
@@ -372,6 +379,7 @@ public class MainActivity extends BaseScreen {
         LinearLayout filters=card(first);
         LinearLayout title=heading(filters,span.title(),group?null:this::chooseMonth);
         if(!group){
+            TextView organize=fit(title,chip("거래 정리",primary,pale));organize.setMinHeight(dp(37));press(organize,review::open);
             List<Integer> kinds=Arrays.asList(-1,SPEND,INCOME,SAVING,MOVE);
             space(filters,10);segment(filters,new String[]{"전체","지출","수입","저축","제외"},kinds.indexOf(kindFilter),i->{kindFilter=kinds.get(i);pageSize=55;show();});
         }
@@ -1015,7 +1023,10 @@ public class MainActivity extends BaseScreen {
             boolean propagate=applyImported&&pickedCategory&&!UN.equals(edit.category)&&!ImportCategories.key(edit).isEmpty();
             boolean newEntry=edit.id==0;
             boolean link=issuer.linking();
-            if(issuer.changed())edit.issuerPinned=!link;
+            if(issuer.changed()){
+                edit.cardState=CardLinks.validName(edit.source)?CARD_SET:CARD_PENDING;
+                edit.issuerPinned=!link&&edit.cardState==CARD_SET;
+            }
             int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null,link,issuer.changed()?issuer.extra:Collections.emptySet());
             BudgetWidget.refresh(this);
             LocalDate applied=Repayments.firstSettled(edit)?edit.advances.get(0).date:edit.date();
@@ -1033,6 +1044,7 @@ public class MainActivity extends BaseScreen {
         setting(c,ic_cal,"월 시작일","매월 "+start+"일  ·  "+current.title(),this::startPicker);
         boolean access=MoneyListener.access(this);
         setting(c,ic_credit,"카드별 결제일","결제일 · 이용 마감일  ·  "+db.cards().size()+"개 등록",cards::open);
+        setting(c,ic_list,"거래 정리","카드사 미지정 · 미분류 · 여러 건 지정",review::open);
         setting(c,ic_bell,"은행 · 카드 알림",(access?"접근 허용":"접근 꺼짐")+"  ·  "+MoneyListener.sources(this).size()+"개 앱 선택",this::openNotices);
         setting(c,ic_shield,"백업 및 복원","전체 장부 · 카드 · 설정 · 기존 앱 이전",()->go("backup"));
         setting(c,ic_list,"이전 내역 가져오기","받은 문자 · 알림 · CSV · 엑셀",()->go("history"));
@@ -1071,7 +1083,7 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_list,"CSV 내보내기","선택 기간 거래만 · 설정 제외",this::export);
         line(settings);space(settings,14);
         message(settings,"앱을 지우면 기기 안의 장부도 삭제돼요. 앱을 바꾸기 전에는 ‘백업 및 복원’에서 카드와 설정까지 저장하세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.8.2   ·   SMSM",12,MUTE,true));
+        space(settings,9);full(settings,text("예산메이트+ 0.8.3   ·   SMSM",12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;

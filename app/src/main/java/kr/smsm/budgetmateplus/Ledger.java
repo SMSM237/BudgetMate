@@ -8,6 +8,8 @@ import java.text.*;
 final class Ledger {
     static final int SPEND=0, INCOME=1, MOVE=2, REFUND=3, HOLD=4, SAVING=5;
     static final String[] KIND={"지출","수입","이체·제외","환불","중복 의심","저축"};
+    // Payment identification is independent of classification and category confirmation.
+    static final int CARD_UNKNOWN=0,CARD_PENDING=1,CARD_SET=2;
     static final String SALARY="월급";
     static final String UN="미분류";
     static final String[] CATS={"식비","쇼핑","교통","생활","카페","주거·통신","건강","문화·여가","반려동물","교육","여행","경조사","기타",UN};
@@ -25,6 +27,7 @@ final class Ledger {
         String name="",source="",category=UN,memo="",pkg="",signature="";
         String cardTail="",issuerHint="";
         boolean issuerPinned,autoBill;
+        int cardState;
         boolean confirmed,autoCategory,keepBilling,includesFirst,addToBudget;
         int payDay,closeDay,discountType;
         long firstBill,discountValue,discountCap,appliedDiscount,paidParts;
@@ -32,7 +35,7 @@ final class Ledger {
         long remaining,reversalOf;
         Entry(){at=System.currentTimeMillis();}
         Entry(Entry e){id=e.id; at=e.at; amount=e.amount; kind=e.kind; name=e.name; source=e.source;
-            cardTail=e.cardTail;issuerHint=e.issuerHint;issuerPinned=e.issuerPinned;autoBill=e.autoBill;
+            cardTail=e.cardTail;issuerHint=e.issuerHint;issuerPinned=e.issuerPinned;autoBill=e.autoBill;cardState=e.cardState;
             category=e.category;memo=e.memo;pkg=e.pkg;signature=e.signature;confirmed=e.confirmed;addToBudget=e.addToBudget;autoCategory=e.autoCategory;advances=e.advances;remaining=e.remaining;
             payDay=e.payDay;closeDay=e.closeDay;firstBill=e.firstBill;discountType=e.discountType;
             discountValue=e.discountValue;discountCap=e.discountCap;appliedDiscount=e.appliedDiscount;keepBilling=e.keepBilling;paidParts=e.paidParts;includesFirst=e.includesFirst;
