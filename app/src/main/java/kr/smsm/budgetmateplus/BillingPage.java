@@ -37,14 +37,14 @@ final class BillingPage {
             if(i<list.size()){
                 Card card=list.get(i);card.use(draft);draft.source=card.name;
             }else{draft.payDay=draft.closeDay=0;draft.firstBill=0;}
-            draft.keepBilling=true;a.show();
+            draft.keepBilling=true;draft.autoBill=false;a.show();
         }).setNegativeButton("취소",null).show();
     }
     void firstDate(){
         if(!draft.advances.isEmpty()){a.toast("중도상환 기록이 있어 결제일을 유지해요.");return;}
         LocalDate d=first(draft);
         DatePickerDialog dialog=new DatePickerDialog(a,(v,y,m,n)->{
-            draft.firstBill=LocalDate.of(y,m+1,n).toEpochDay();draft.keepBilling=true;a.show();
+            draft.firstBill=LocalDate.of(y,m+1,n).toEpochDay();draft.keepBilling=true;draft.autoBill=false;a.show();
         },d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
         dialog.getDatePicker().setMinDate(epoch(draft.date()));
         dialog.getDatePicker().setMaxDate(epoch(draft.date().plusMonths(12).plusDays(1))-1);
@@ -195,11 +195,14 @@ final class BillingPage {
         };
         a.watch(amount,v->paint.run());
         a.watch(source,v->{
-            if(edit.advances.isEmpty()){
-                Card match=cards.get(key(v));edit.firstBill=0;edit.payDay=edit.closeDay=0;
+            if(!edit.advances.isEmpty())return;
+            if(CardLinks.eligible(edit)){
+                CardLinks.assign(edit,v,cards);
+            }else{
+                Card match=cards.get(key(v));edit.firstBill=0;edit.payDay=edit.closeDay=0;edit.autoBill=false;
                 if(match!=null)match.use(edit);
-                paint.run();
             }
+            paint.run();
         });
         paint.run();
     }

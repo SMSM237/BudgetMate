@@ -23,6 +23,8 @@ final class Ledger {
         long principal,approval,fee,peer;
         long billAt; // Only on budget rows, never persisted in place of the approval.
         String name="",source="",category=UN,memo="",pkg="",signature="";
+        String cardTail="",issuerHint="";
+        boolean issuerPinned,autoBill;
         boolean confirmed,autoCategory,keepBilling,includesFirst,addToBudget;
         int payDay,closeDay,discountType;
         long firstBill,discountValue,discountCap,appliedDiscount,paidParts;
@@ -30,6 +32,7 @@ final class Ledger {
         long remaining,reversalOf;
         Entry(){at=System.currentTimeMillis();}
         Entry(Entry e){id=e.id; at=e.at; amount=e.amount; kind=e.kind; name=e.name; source=e.source;
+            cardTail=e.cardTail;issuerHint=e.issuerHint;issuerPinned=e.issuerPinned;autoBill=e.autoBill;
             category=e.category;memo=e.memo;pkg=e.pkg;signature=e.signature;confirmed=e.confirmed;addToBudget=e.addToBudget;autoCategory=e.autoCategory;advances=e.advances;remaining=e.remaining;
             payDay=e.payDay;closeDay=e.closeDay;firstBill=e.firstBill;discountType=e.discountType;
             discountValue=e.discountValue;discountCap=e.discountCap;appliedDiscount=e.appliedDiscount;keepBilling=e.keepBilling;paidParts=e.paidParts;includesFirst=e.includesFirst;
@@ -54,6 +57,7 @@ final class Ledger {
             category=type==1?SALARY:KIND[kind];
             if(!canAdd())addToBudget=false;
         }
+        boolean differentCard(Entry other){return !cardTail.isEmpty()&&!other.cardTail.isEmpty()&&!cardTail.equals(other.cardTail);}
         boolean pending(){return kind==HOLD||kind==SPEND&&(months==0||UN.equals(category));}
         boolean excluded(){return kind==MOVE||kind==HOLD||kind==SPEND&&months==0;}
         String label(){return part==Billing.CREDIT?"청구할인":kind==SPEND||salary()?category:KIND[kind];}

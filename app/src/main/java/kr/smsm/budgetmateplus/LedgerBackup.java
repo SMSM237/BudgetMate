@@ -15,19 +15,20 @@ import static kr.smsm.budgetmateplus.Ledger.*;
 /** Portable, authenticated data, independent of APK signature, package and device.
  * No SQL, serialized objects or filenames are accepted from another device. */
 final class LedgerBackup {
-    private static final int MAGIC=0x424D4201, LIMIT=24*1024*1024, ROWS=120000;
+    private static final int LEGACY=0x424D4201, MAGIC=0x424D4202, LIMIT=24*1024*1024, ROWS=120000;
     private static final int SALT=16, IV=12, HEADER=4+SALT+IV;
-    private static final String[] TABLES={"card_schedule","budget","budget_increase","labels","tx"};
+    private static final String[] TABLES={"card_schedule","budget","budget_increase","labels","tx","tx_card","issuer_rule"};
     private static final String[][] FIELDS={
         {"normalized","name","pay_day","close_day"},
         {"period","amount"},{"day","amount"},{"token","category"},
         ("id stamp amount kind title source category memo pkg signature confirmed months first_part annual_bp peer auto_category advances "+
-         "pay_day close_day first_bill discount_type discount_value discount_cap budget_income").split(" ")
+         "pay_day close_day first_bill discount_type discount_value discount_cap budget_income").split(" "),
+        {"tx_id","tail","issuer","pinned","auto_bill"},{"scope","name","issuer"}
     };
-    private static final String[] TYPES={"ssii","si","ii","ss","iiiissssssiiiiiisiiiiiii"};
+    private static final String[] TYPES={"ssii","si","ii","ss","iiiissssssiiiiiisiiiiiii","issii","sss"};
     private static final String[] FLAGS={"car","motion","carMotion","dedup","hideWidget","widgetCar","widgetMotion"};
     private static final boolean[] DEFAULTS={false,true,true,true,true,false,true};
-    private static final int TX=4;
+    private static final int TX=4, DETAIL=5, RULE=6;
     static final class Changed extends IOException {}
     static final class TooLarge extends IOException {}
     static final class Pending extends IOException {}
@@ -37,7 +38,9 @@ final class LedgerBackup {
         final List<String> cards=new ArrayList<>();
         final Options options;
         final int existing;
-        Preview(byte[] payload,byte[] previous,int existing)throws IOException{
+        final boolean legacy;
+        Preview(byte[] payload,byte[] previous,int existing,boolean legacy)throws IOException{
+            this.legacy=legacy;
             this.payload=payload;this.previous=previous;this.existing=existing;
             try(DataInputStream in=reader(payload)){
                 options=new Options(in);
@@ -138,6 +141,17 @@ final class LedgerBackup {
                 require(d.getYear()>=1&&d.getYear()<=9999);amount(row);break;
             case 3:
                 require(!row.getAsString("token").isEmpty()&&!row.getAsString("category").isEmpty());break;
+            case DETAIL:
+                require(row.getAsLong("tx_id")>0);
+                String last=row.getAsString("tail"),issuer=row.getAsString("issuer");
+                require((last.isEmpty()||CardLinks.validTail(last))&&(issuer.isEmpty()||CardLinks.validName(issuer)));
+                for(String flag:new String[]{"pinned","auto_bill"}){
+                    int b=integer(row,flag);require(b==0||b==1);
+                }
+                break;
+            case RULE:
+                new CardLinks.Rule(row.getAsString("scope"),row.getAsString("name"),row.getAsString("issuer"));
+                break;
             case TX:
                 long id=row.getAsLong("id"),peer=row.getAsLong("peer");
                 require(id>0&&id<Long.MAX_VALUE&&peer!=Long.MIN_VALUE&&Math.abs(peer)!=id);
@@ -167,9 +181,9 @@ final class LedgerBackup {
     }
     private static void readTables(DataInputStream in,Preview preview,SQLiteDatabase db,boolean prefsOnly)throws IOException{
         for(int t=0;t<TABLES.length;t++){
-            int n=in.readInt();require(n>=0&&n<=ROWS);
+            int n=preview.legacy&&t>TX?0:in.readInt();require(n>=0&&n<=ROWS);
             if(db==null)preview.counts[t]=n;
-            boolean write=db!=null&&!(prefsOnly&&t==TX);
+            boolean write=db!=null&&!(prefsOnly&&(t==TX||t==DETAIL));
             if(write)db.delete(TABLES[t],null,null);
             for(int i=0;i<n;i++){
                 ContentValues v=new ContentValues();
@@ -182,6 +196,10 @@ final class LedgerBackup {
             }
         }
         require(in.read()==-1);
+        if(db!=null&&!prefsOnly)try(Cursor missing=db.rawQuery(
+            "SELECT tx_id FROM tx_card LEFT JOIN tx ON tx.id=tx_id WHERE tx.id IS NULL LIMIT 1",null)){
+            require(!missing.moveToFirst());
+        }
         if(db!=null&&!prefsOnly)try(Cursor cursor=db.rawQuery(
             "SELECT a.id FROM tx a LEFT JOIN tx b ON b.id=abs(a.peer) WHERE a.peer<>0 AND "+
             "(b.id IS NULL OR b.peer<>CASE WHEN a.peer>0 THEN a.id ELSE -a.id END) LIMIT 1",null)){
@@ -210,7 +228,7 @@ final class LedgerBackup {
     }
     static Preview preview(Book book,InputStream input,char[] password)throws IOException,GeneralSecurityException{
         byte[] header=new byte[HEADER];new DataInputStream(input).readFully(header);
-        require(java.nio.ByteBuffer.wrap(header).getInt()==MAGIC);
+        int magic=java.nio.ByteBuffer.wrap(header).getInt();require(magic==MAGIC||magic==LEGACY);
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] b=new byte[16384];
         for(int n;(n=input.read(b))!=-1;){
             if(bytes.size()+n>LIMIT+16)throw new TooLarge();
@@ -225,7 +243,7 @@ final class LedgerBackup {
             existing=(int)android.database.DatabaseUtils.queryNumEntries(db,"tx");
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
-        return new Preview(data,previous,existing);
+        return new Preview(data,previous,existing,magic==LEGACY);
     }
     // Publish the options with the ledger. If Android kills the process before
     // SharedPreferences commits, Book.onOpen finishes the same write next time.

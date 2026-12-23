@@ -167,7 +167,8 @@ final class HistoryPage {
             try{
                 History data=request.call();
                 Map<String,Billing.Card> cards=a.db.cards();
-                for(Entry e:data.items)Billing.defaults(e,cards);
+                Map<String,CardLinks.Rule> rules=CardLinks.rules(a.db);
+                for(Entry e:data.items)CardLinks.prepare(e,rules,cards);
                 History.Plan preview=new History.Plan(data,a.db.raw(data.range));
                 Map<String,String> labels=a.db.labels();
                 Map<String,String> cache=new HashMap<>();
@@ -259,6 +260,12 @@ final class HistoryPage {
         if(data.outside>0)captions.add("기간 밖 "+data.outside+"건");
         if(data.invalid>0)captions.add("인식 불가 "+data.invalid+"건");
         if(!captions.isEmpty()){a.message(c,String.join("  ·  ",captions));a.space(c,8);}
+        if(!plan.cardDetails.isEmpty()){
+            a.message(c,"같은 시각과 금액으로 이미 저장된 거래에서 카드 끝 4자리를 찾았어요. 연결한 카드사가 있으면 함께 적용하며, 거래를 추가하지 않아요.");
+            a.space(c,9);
+            a.full(c,a.button("기존 "+plan.cardDetails.size()+"건에 카드 정보 보완",true,this::recoverCards));
+            a.space(c,12);
+        }
         if(plan.rows.isEmpty()){
             if(data.backup){a.space(c,9);a.full(c,a.button("카드 및 설정 복구",true,a.backup.legacy::open));}
             a.line(c);a.space(c,12);
@@ -380,6 +387,23 @@ final class HistoryPage {
         tag.setBackground(a.shape(tint(art.color,.11f),16,0));
         tag.setContentDescription(e.name+" "+won(e.amount)+" 분류");
         tag.setAlpha(row.selected?1f:.45f);
+    }
+    void recoverCards(){
+        if(saving||busy||plan==null||plan.cardDetails.isEmpty())return;
+        History.Plan reviewed=plan;int id=ticket;saving=true;a.show();
+        pending=worker.submit(()->{
+            try{
+                int n=CardLinks.recover(a.db,reviewed.cardDetails);
+                a.runOnUiThread(()->{
+                    if(!live(id))return;
+                    reviewed.cardDetails.clear();saving=false;BudgetWidget.refresh(a);
+                    if(reviewed.rows.isEmpty()){clear();a.tab(0);}else a.show();
+                    a.toast("기존 "+n+"건의 카드 정보를 보완했어요.");
+                });
+            }catch(RuntimeException failed){
+                a.runOnUiThread(()->{if(live(id)){saving=false;a.show();a.toast("카드 정보를 보완하지 못했어요.");}});
+            }
+        });
     }
     void commit(){
         if(saving||busy||plan==null)return;

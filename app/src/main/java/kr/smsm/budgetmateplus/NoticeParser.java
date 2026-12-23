@@ -95,6 +95,7 @@ final class NoticeParser {
         if(k==SPEND||k==REFUND)e.category=LocalAI.classify(name).cat;
         else e.category=k==MOVE?"이체":"수입";
         int rail=card&&!internal?CARD:BANK;
+        CardHint.attach(e,raw,pre,rail==CARD);
         return new Parsed(e,rail);
     }
 }

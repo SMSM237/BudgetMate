@@ -152,12 +152,12 @@ final class Installments {
             if(!key.isEmpty())for(Entry plan:plans.getOrDefault(key,Collections.emptyList())){
                 long until=dueAt(plan,plan.months-1,start);
                 if(plan.months==1)until=epoch(Billing.first(plan).plusMonths(3).plusDays(1));
-                if(canceled.containsKey(plan)||plan.at>refund.at||until<refund.at)continue;
+                if(plan.differentCard(refund)||canceled.containsKey(plan)||plan.at>refund.at||until<refund.at)continue;
                 if(match!=null){match=null;break;}
                 match=plan;
             }
             if(match!=null)for(Entry single:singles.getOrDefault(key,Collections.emptyList())){
-                if(single.at>=match.at&&single.at<=refund.at){match=null;break;}
+                if(!single.differentCard(refund)&&single.at>=match.at&&single.at<=refund.at){match=null;break;}
             }
             if(match!=null)canceled.put(match,refund);
             else if(!statement&&span.has(refund.date()))result.add(refund);

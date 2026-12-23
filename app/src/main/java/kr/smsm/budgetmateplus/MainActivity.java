@@ -54,6 +54,7 @@ public class MainActivity extends BaseScreen {
     final RepaymentPage repayment=new RepaymentPage(this);
     final BillingPage billing=new BillingPage(this);
     final CardPage cards=new CardPage(this);
+    final IssuerEditor issuer=new IssuerEditor(this);
     private boolean isForm(){return Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","test","settings","search","model","history","backup","legacy").contains(page);}
     private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
@@ -852,7 +853,7 @@ public class MainActivity extends BaseScreen {
             if(page.equals("group")&&focusSpan.days()>0&&!focusSpan.has(edit.date()))
                 edit.at=focusSpan.from.atTime(edit.time()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
         }
-        learn=false;pickedCategory=false;applyImported=true;automatic=original==null||UN.equals(edit.category)&&!edit.confirmed;go("edit");
+        issuer.start(edit);learn=false;pickedCategory=false;applyImported=true;automatic=original==null||UN.equals(edit.category)&&!edit.confirmed;go("edit");
     }
     void caption(LinearLayout box,String s){
         space(box,12);TextView t=full(box,one(s,12.5f,SUB,true));space(box,6);
@@ -895,8 +896,10 @@ public class MainActivity extends BaseScreen {
         }
         caption(c,edit.kind==INCOME?"입금처":edit.kind==SAVING?"저축 항목":"사용처");
         EditText title=full(c,field(edit.name,edit.kind==INCOME?"입금처 또는 회사명":edit.kind==SAVING?"예) 여행 적금":"가게 이름 또는 사용처",false));
+        LinearLayout issuerPanel=full(c,col());
         caption(c,"결제 수단 · 출처");
         EditText src=full(c,field(edit.source,"현금, 카드 또는 은행",false));watch(src,v->edit.source=v);
+        issuer.bind(issuerPanel,src);
         if(edit.kind==SPEND){
             billing.entry(c,amount,src);
             if(!edit.advances.isEmpty()&&Billing.assigned(edit)){src.setEnabled(false);src.setTextColor(SUB);}
@@ -1003,13 +1006,15 @@ public class MainActivity extends BaseScreen {
             edit.confirmed=true;edit.autoCategory=false;
             boolean propagate=applyImported&&pickedCategory&&!UN.equals(edit.category)&&!ImportCategories.key(edit).isEmpty();
             boolean newEntry=edit.id==0;
-            int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null);
+            boolean link=issuer.linking();
+            if(issuer.changed())edit.issuerPinned=!link;
+            int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null,link);
             BudgetWidget.refresh(this);
             LocalDate applied=Repayments.firstSettled(edit)?edit.advances.get(0).date:edit.date();
             if((edit.months<=1||newEntry)&&!period.has(applied)&&("home".equals(stack.peek())||"list".equals(stack.peek()))){
                 selectedMonth=YearMonth.from(cycle(applied,start).from);anchor=applied;
             }
-            toast(changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":Billing.assigned(edit)?md(applied)+" 사용  ·  "+md(Billing.first(edit))+" 청구 예정":"저장했어요.");back();
+            toast(link?edit.source+" · "+fmt(changes+1)+"건과 이후 알림에 적용해요.":changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":Billing.assigned(edit)?md(applied)+" 사용  ·  "+md(Billing.first(edit))+" 청구 예정":"저장했어요.");back();
         }));
         suggest.run();
     }
@@ -1058,7 +1063,7 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_list,"CSV 내보내기","선택 기간 거래만 · 설정 제외",this::export);
         line(settings);space(settings,14);
         message(settings,"앱을 지우면 기기 안의 장부도 삭제돼요. 앱을 바꾸기 전에는 ‘백업 및 복원’에서 카드와 설정까지 저장하세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.8.0   ·   SMSM",12,MUTE,true));
+        space(settings,9);full(settings,text("예산메이트+ 0.8.1   ·   SMSM",12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;
@@ -1110,7 +1115,7 @@ public class MainActivity extends BaseScreen {
         LinearLayout hd=heading(c,"알림 접근",null);
         fit(hd,chip(allowed?"허용됨":"꺼짐",allowed?GREEN:SUB,allowed?0xffdff4ed:FAINT));
         space(c,9);
-        message(c,"안드로이드 알림 접근을 허용하면 앱이 다른 앱의 알림을 볼 수 있어요. 선택한 앱에서 새로 오는 거래 알림을 자동 기록해요. 알림창에 남은 거래는 ‘이전 내역 가져오기’에서 직접 선택할 수 있어요. 알림 원문은 저장하지 않아요.");
+        message(c,"안드로이드 알림 접근을 허용하면 앱이 다른 앱의 알림을 볼 수 있어요. 선택한 앱에서 새로 오는 거래 알림을 자동 기록해요. 알림창에 남은 거래는 ‘이전 내역 가져오기’에서 직접 선택할 수 있어요. 카드사 자동 지정을 위해 확인된 끝 4자리만 보관해요. 알림 원문은 저장하지 않아요.");
         space(c,10);full(c,button(allowed?"알림 접근 설정 열기":"알림 접근 허용하기",allowed,this::openAccess));
         space(c,10);message(c,"인증·광고 문구와 가려진 알림은 건너뜁니다. 전체 메시지 앱보다 은행·카드 앱을 먼저 선택해 주세요.");
         LinearLayout choice=card(second);LinearLayout head=heading(choice,"알림을 읽을 앱",null);
@@ -1143,7 +1148,7 @@ public class MainActivity extends BaseScreen {
         space(p,12);EditText field=field(testText,"알림 문구 입력",false);field.setSingleLine(false);
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);field.setMinLines(3);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(600)});full(p,field);space(p,12);
-        String[] example={"삼성카드 승인\n5,200원 일시불 12/20 17:42\n모퉁이커피\n누적 120,000원",
+        String[] example={"삼성카드(1234) 승인\n5,200원 일시불 12/20 17:42\n모퉁이커피\n누적 120,000원",
             "우리은행 입금 80,000원\n김하늘\n잔액 1,234,500원","신한은행 출금 45,000원\n한강주유소\n잔액 2,000,000원","신한카드 승인 21,000원 네이버페이","KB국민카드 승인 취소 12,000원 소담식당","[Web발신]\n삼성카드 승인\n300,000원 무이자 3개월 할부\n12/10 15:20 한빛전자"};
         String[] titles={"카드 승인","계좌 입금","계좌 출금","미분류 결제","결제 취소","할부 승인"};
         for(int j=0;j<example.length;j++){
@@ -1153,7 +1158,10 @@ public class MainActivity extends BaseScreen {
             result.removeAllViews();heading(result,"인식 결과",null);space(result,10);
             NoticeParser.Parsed parsed=NoticeParser.parse("",testText,"예시",System.currentTimeMillis());
             if(parsed==null){message(result,testText.isEmpty()?"예시를 누르거나 문구를 입력해 주세요.":"거래가 분명하지 않아 기록하지 않아요.");return;}
-            Entry e=parsed.entry;meta(result,"종류",KIND[e.kind],INK);meta(result,"금액",won(e.amount),INK);meta(result,"사용처",e.name,INK);meta(result,"카테고리",e.category,INK);if(e.kind==SPEND)meta(result,"결제 방식",Installments.note(e),GREEN);
+            Entry e=parsed.entry;meta(result,"종류",KIND[e.kind],INK);meta(result,"금액",won(e.amount),INK);meta(result,"사용처",e.name,INK);meta(result,"카테고리",e.category,INK);
+            if(!e.issuerHint.isEmpty())meta(result,"카드사",e.issuerHint,INK);
+            if(!e.cardTail.isEmpty())meta(result,"카드 끝 4자리",e.cardTail,GREEN);
+            if(e.kind==SPEND)meta(result,"결제 방식",Installments.note(e),GREEN);
         };watch(field,v->{testText=v;test.run();});test.run();
     }
     Span exportSpan;

@@ -20,7 +20,7 @@ final class Book extends SQLiteOpenHelper {
     }
     final SharedPreferences prefs;
     @Override public void onOpen(SQLiteDatabase db){super.onOpen(db);LedgerBackup.finishPending(db,prefs);}
-    Book(Context c){super(c,"budget.db",null,7);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
+    Book(Context c){super(c,"budget.db",null,8);prefs=MoneyListener.prefs(c);setWriteAheadLoggingEnabled(true);}
     static void addBilling(SQLiteDatabase db){
         db.execSQL("CREATE TABLE card_schedule(normalized TEXT PRIMARY KEY,name TEXT NOT NULL,pay_day INTEGER NOT NULL,close_day INTEGER NOT NULL)");
         for(String field:new String[]{"pay_day","close_day","first_bill","discount_type","discount_value","discount_cap"})
@@ -40,6 +40,7 @@ final class Book extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE labels(token TEXT PRIMARY KEY,category TEXT)");
         db.execSQL("CREATE TABLE budget(period TEXT PRIMARY KEY,amount INTEGER)");
         addIncreases(db);
+        CardLinks.create(db);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int old,int target){
         if(old==1)db.execSQL("ALTER TABLE tx ADD COLUMN months INTEGER NOT NULL DEFAULT 1");
@@ -55,6 +56,7 @@ final class Book extends SQLiteOpenHelper {
         if(old<5&&target>=5)addBilling(db);
         if(old<6&&target>=6)addBudgetIncome(db);
         if(old<7&&target>=7)addIncreases(db);
+        if(old<8&&target>=8)CardLinks.create(db);
     }
     Map<String,Billing.Card> cards(){
         Map<String,Billing.Card> out=new LinkedHashMap<>();
@@ -81,7 +83,10 @@ final class Book extends SQLiteOpenHelper {
             int n=0;
             if(apply!=null){
                 row.remove("name");row.remove("normalized");
-                for(Entry e:matching(card,apply))n+=db.update("tx",row,"id=?",new String[]{""+e.id});
+                for(Entry e:matching(card,apply)){
+                    n+=db.update("tx",row,"id=?",new String[]{""+e.id});
+                    if(e.autoBill){e.autoBill=false;CardLinks.write(db,e);}
+                }
             }
             db.setTransactionSuccessful();return n;
         }finally{db.endTransaction();}
@@ -157,7 +162,7 @@ final class Book extends SQLiteOpenHelper {
     }
     List<Entry> read(String where,String[] args){
         List<Entry> list=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT * FROM tx WHERE "+where+" ORDER BY stamp DESC,id DESC",args)){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT tx.*,tail,issuer,pinned,auto_bill FROM tx LEFT JOIN tx_card ON tx_card.tx_id=tx.id WHERE "+where+" ORDER BY stamp DESC,id DESC",args)){
             while(c.moveToNext()){
                 Entry t=new Entry();
                 t.id=c.getLong(0);t.at=c.getLong(1);t.amount=c.getLong(2);t.kind=c.getInt(3);
@@ -167,6 +172,10 @@ final class Book extends SQLiteOpenHelper {
                 t.payDay=c.getInt(17);t.closeDay=c.getInt(18);t.firstBill=c.getLong(19);t.discountType=c.getInt(20);
                 t.discountValue=c.getLong(21);t.discountCap=c.getLong(22);t.keepBilling=true;
                 t.addToBudget=c.getInt(23)!=0;
+                if(!c.isNull(24)){
+                    t.cardTail=c.getString(24);t.issuerHint=c.getString(25);
+                    t.issuerPinned=c.getInt(26)!=0;t.autoBill=c.getInt(27)!=0;
+                }
                 list.add(t);
             }
         }
@@ -255,10 +264,14 @@ final class Book extends SQLiteOpenHelper {
         }finally{db.endTransaction();}
     }
     int saveAndRefresh(Entry t,boolean learn,Span span){
+        return saveAndRefresh(t,learn,span,false);
+    }
+    int saveAndRefresh(Entry t,boolean learn,Span span,boolean linkCard){
         SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try{
             save(t,learn);
             int n=span==null?0:refreshImported(span,t);
+            if(linkCard)n=CardLinks.link(this,t);
             db.setTransactionSuccessful();return n;
         }finally{db.endTransaction();}
     }
@@ -297,8 +310,10 @@ final class Book extends SQLiteOpenHelper {
             v.put("stamp",t.at);v.put("amount",t.amount);v.put("kind",t.kind);
             v.put("title",t.name);v.put("source",t.source);v.put("category",t.category);v.put("memo",t.memo);
             v.put("pkg",t.pkg);v.put("signature",t.signature);v.put("confirmed",t.confirmed?1:0);v.put("months",t.months);v.put("first_part",t.first);v.put("annual_bp",t.rate);
-            if(t.id>0)db.update("tx",v,"id=?",new String[]{""+t.id});
-            else t.id=db.insertOrThrow("tx",null,v);
+            if(t.id>0){
+                if(db.update("tx",v,"id=?",new String[]{""+t.id})!=1)throw new IllegalStateException("transaction removed");
+            }else t.id=db.insertOrThrow("tx",null,v);
+            CardLinks.write(db,t);
             if(learn&&t.kind==SPEND&&!t.category.equals(UN)){
                 String key=LocalAI.clean(t.name),note=LocalAI.clean(t.memo);
                 if(key.length()>1&&!LocalAI.broad(key))remember("m/"+key,t.category);
@@ -323,6 +338,7 @@ final class Book extends SQLiteOpenHelper {
                 long dt=Math.abs(t.at-x.at);
                 if(!x.signature.isEmpty()&&x.signature.equals(t.signature)&&dt<=90000)return false;
                 if(x.kind==t.kind&&t.kind!=MOVE&&checkTwice&&dt<=60000){
+                    if(Objects.equals(x.pkg,t.pkg)&&t.differentCard(x))continue;
                     boolean same=LocalAI.clean(x.name).equals(LocalAI.clean(t.name));
                     if(!x.pkg.equals(t.pkg)&&(same||t.kind==SPEND&&dt<=12000)||!x.pkg.isEmpty()&&same&&dt<=3500){
                         t.memo="중복 가능성 · "+KIND[t.kind]+" · "+x.source+" "+x.name+"와 금액이 같아요.";
@@ -335,7 +351,7 @@ final class Book extends SQLiteOpenHelper {
                     if(c.moveToFirst())t.category=c.getString(0);
                 }
             }
-            Billing.defaults(t,cards());save(t,false);db.setTransactionSuccessful();return true;
+            CardLinks.prepare(t,t.cardTail.isEmpty()?Collections.emptyMap():CardLinks.rules(this),cards());save(t,false);db.setTransactionSuccessful();return true;
         }finally{db.endTransaction();}
     }
     // Recheck inside the same transaction as the writes. Live notifications
@@ -346,10 +362,14 @@ final class Book extends SQLiteOpenHelper {
             List<Entry> old=raw(plan.data.range);
             History.Index all=new History.Index(old),added=new History.Index(Collections.emptyList());
             for(Entry e:old)if(!plan.reviewedIds.contains(e.id))added.add(e);
+            Map<String,CardLinks.Rule> rules=CardLinks.rules(this);
+            Map<String,Billing.Card> schedules=cards();
             int count=0;
             for(Entry e:selected){
                 if(!plan.data.range.has(e.date())||all.already(e)||added.possible(e))continue;
-                save(new Entry(e),false);all.add(e);count++;
+                Entry next=new Entry(e);
+                if(!next.cardTail.isEmpty())CardLinks.prepare(next,rules,schedules);
+                save(next,false);all.add(e);count++;
             }
             db.setTransactionSuccessful();return count;
         }finally{db.endTransaction();}

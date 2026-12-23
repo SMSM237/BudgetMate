@@ -47,6 +47,7 @@ final class BackupPage {
         android.database.sqlite.SQLiteDatabase db=a.db.getReadableDatabase();
         a.meta(card,"모든 기간의 거래",Ledger.fmt(android.database.DatabaseUtils.queryNumEntries(db,"tx"))+"건",INK);
         a.meta(card,"카드별 결제일과 마감일",a.db.cards().size()+"개",INK);
+        a.meta(card,"카드사 자동 지정",android.database.DatabaseUtils.queryNumEntries(db,"issuer_rule")+"개",INK);
         a.meta(card,"직접 저장한 분류 규칙",android.database.DatabaseUtils.queryNumEntries(db,"labels")+"개",INK);
         a.space(card,6);a.line(card);a.space(card,12);
         a.message(card,"할부·할인·중도상환, 이체 연결, 월 예산과 증액, 월 시작일, 알림 앱 선택, 테마와 위젯 설정까지 한 파일에 담아요.");
@@ -147,13 +148,14 @@ final class BackupPage {
         a.meta(card,"월 예산 변경 · 일회성 증액",p.counts[1]+"건 · "+p.counts[2]+"건",INK);
         a.meta(card,"월 시작일","매월 "+p.options.start+"일",INK);
         a.meta(card,"분류 규칙 · 알림 앱",p.counts[3]+"개 · "+p.options.apps.size()+"개",INK);
+        a.meta(card,"카드사 자동 지정",p.counts[6]+"개",INK);
         a.meta(card,"등록 카드",p.counts[0]+"개",INK);
         for(String s:p.cards){a.space(card,6);a.message(card,s);}
         if(p.counts[0]>p.cards.size())a.message(card,"외 "+(p.counts[0]-p.cards.size())+"개");
         LinearLayout choice=a.card(a.second);a.heading(choice,"복원 범위 선택",null);a.space(choice,10);
         a.message(choice,"현재 기기에 거래 "+Ledger.fmt(p.existing)+"건이 있어요. 기존 장부를 보관하려면 먼저 백업하세요.");
         a.space(choice,14);a.full(choice,a.button("거래 유지하고 설정만 복원",true,()->confirm(true)));
-        a.space(choice,8);a.message(choice,"현재 거래는 유지해요. 등록 카드와 예산, 증액, 분류 규칙, 알림 앱 선택, 테마와 위젯 설정은 교체해요.");
+        a.space(choice,8);a.message(choice,"현재 거래는 유지해요. 등록 카드와 카드사 자동 지정, 예산, 증액, 분류 규칙, 알림 앱 선택, 테마와 위젯 설정은 교체해요.");
         a.space(choice,16);a.full(choice,a.button("거래와 설정 모두 복원",false,()->confirm(false)));
         a.space(choice,8);a.message(choice,"기존 거래와 설정을 모두 백업 시점으로 되돌려요. 알림·문자 권한은 별도로 허용해야 해요.");
         a.space(choice,12);a.full(choice,a.button("취소",true,a::back));

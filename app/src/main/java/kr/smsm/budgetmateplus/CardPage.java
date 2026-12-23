@@ -38,7 +38,7 @@ final class CardPage {
     }
     void use(Billing.Card card){
         card.use(a.billing.draft);a.billing.draft.source=card.name;
-        a.billing.draft.keepBilling=true;a.back();
+        a.billing.draft.keepBilling=true;a.billing.draft.autoBill=false;a.back();
     }
     void draw(){
         a.layout("카드별 결제일",true,-1);
@@ -114,6 +114,7 @@ final class CardPage {
             }
             a.line(cards);
         }
+        if(!choosing())IssuerEditor.manage(a);
         a.space(cards,13);a.message(cards,"새 알림과 거래 파일은 결제 수단이 등록한 카드와 일치할 때만 결제일을 적용해요. 휴일로 날짜가 달라지면 거래에서 첫 결제일을 수정하세요.");
     }
     void edit(Billing.Card c){name=editing=c.name;day=c.day;close=c.close;apply=false;a.show();}

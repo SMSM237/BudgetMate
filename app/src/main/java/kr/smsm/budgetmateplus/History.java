@@ -48,6 +48,7 @@ final class History {
         boolean already(Entry e){return !e.signature.isEmpty()&&exact.contains(signature(e));}
         boolean possible(Entry e){
             for(Entry prev:amounts.getOrDefault(key(e),Collections.emptyList())){
+                if(Objects.equals(prev.pkg,e.pkg)&&e.differentCard(prev))continue;
                 // A bank deposit or withdrawal can have been marked as savings since the last import.
                 boolean savings=prev.kind==SAVING||e.kind==SAVING;
                 if(!savings&&prev.kind!=e.kind&&prev.kind!=HOLD&&e.kind!=HOLD)continue;
@@ -61,13 +62,23 @@ final class History {
         final History data;
         final List<Row> rows=new ArrayList<>();
         final Set<Long> reviewedIds=new HashSet<>();
+        final Map<Long,Entry> cardDetails=new LinkedHashMap<>();
         int known,possible;
         Plan(History data,List<Entry> existing){
             this.data=data;
             Index index=new Index(existing);
-            for(Entry e:existing)reviewedIds.add(e.id);
+            Map<String,Entry> previous=new HashMap<>();
+            for(Entry e:existing){
+                reviewedIds.add(e.id);
+                if(!e.signature.isEmpty()&&e.cardTail.isEmpty()&&CardLinks.eligible(e))
+                    previous.put(index.signature(e),e);
+            }
             for(Entry e:data.items){
-                if(index.already(e)){known++;continue;}
+                if(index.already(e)){
+                    Entry saved=previous.get(index.signature(e));
+                    if(saved!=null&&CardLinks.recoverable(saved,e))cardDetails.put(saved.id,e);
+                    known++;continue;
+                }
                 Row row=new Row(e,index.possible(e));
                 if(row.duplicate)possible++;
                 rows.add(row);index.add(e);
