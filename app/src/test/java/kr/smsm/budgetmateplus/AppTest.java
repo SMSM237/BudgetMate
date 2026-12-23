@@ -41,6 +41,22 @@ public class AppTest {
         Entry e=new Entry();e.name=name;e.amount=price;e.source=source;e.kind=kind;e.category=cat;
         e.at=a.today.minusDays(ago).atTime(hour,minutes).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();a.db.save(e,false);
     }
+    @Test public void systemLabelsAreIndependentOfTheVersion()throws Exception{
+        ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup();
+        try{
+            MainActivity a=ctl.get();
+            android.content.pm.PackageManager pm=a.getPackageManager();
+            String name="예산메이트+";
+            assertEquals(name,a.getApplicationInfo().loadLabel(pm).toString());
+            assertEquals(name,pm.getActivityInfo(a.getComponentName(),0).loadLabel(pm).toString());
+            assertEquals(name,pm.getServiceInfo(new ComponentName(a,MoneyListener.class),0).loadLabel(pm).toString());
+            assertEquals(name,pm.getReceiverInfo(new ComponentName(a,BudgetWidget.class),0).loadLabel(pm).toString());
+            String version=pm.getPackageInfo(a.getPackageName(),0).versionName;
+            assertNotNull(version);
+            a.go("settings");
+            assertNotNull(find(a.root,"앱 버전 "+version+"   ·   SMSM"));
+        }finally{ctl.pause().stop().destroy();}
+    }
     @Test public void launch()throws Exception{
         ActivityController<MainActivity> ctl=Robolectric.buildActivity(MainActivity.class).setup();
         MainActivity a=ctl.get();assertEquals("home",a.page);clean(a);

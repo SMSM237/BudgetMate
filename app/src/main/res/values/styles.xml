@@ -1,4 +1,6 @@
 <resources>
+    <string name="app_name">예산메이트+</string>
+    <string name="dev_app_name">예산메이트+ 개발</string>
     <string name="widget_info">고양이와 자동차가 예산을 보여 줍니다. 금액 대신 응원 문구를 표시할 수 있어요.</string>
     <style name="ActorFrame">
         <item name="android:layout_width">match_parent</item>

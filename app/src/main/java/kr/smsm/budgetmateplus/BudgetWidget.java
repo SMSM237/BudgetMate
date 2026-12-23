@@ -115,7 +115,7 @@ public final class BudgetWidget extends AppWidgetProvider {
             AppWidgetManager manager=AppWidgetManager.getInstance(a);
             if(manager!=null&&manager.isRequestPinAppWidgetSupported()&&manager.requestPinAppWidget(name(a),null,null))return;
         }catch(RuntimeException ignored){}
-        a.toast("홈 화면을 길게 누르고 위젯에서 예산메이트를 선택하세요.");
+        a.toast("홈 화면을 길게 누르고 위젯에서 예산메이트+를 선택하세요.");
     }
     private static void option(MainActivity a,LinearLayout control,String label,String key,boolean enabled){
         LinearLayout row=a.full(control,a.row());row.setMinimumHeight(a.dp(51));

@@ -1083,7 +1083,12 @@ public class MainActivity extends BaseScreen {
         setting(settings,ic_list,"CSV 내보내기","선택 기간 거래만 · 설정 제외",this::export);
         line(settings);space(settings,14);
         message(settings,"앱을 지우면 기기 안의 장부도 삭제돼요. 앱을 바꾸기 전에는 ‘백업 및 복원’에서 카드와 설정까지 저장하세요.");
-        space(settings,9);full(settings,text("예산메이트+ 0.8.3   ·   SMSM",12,MUTE,true));
+        String about="SMSM";
+        try{
+            String version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+            if(version!=null)about="앱 버전 "+version+"   ·   SMSM";
+        }catch(PackageManager.NameNotFoundException ignored){}
+        space(settings,9);full(settings,text(about,12,MUTE,true));
     }
     static class Source {
         String pkg,name;boolean finance;
