@@ -108,15 +108,17 @@ final class IncomeBudget {
         });
         a.line(card);
         bar(a,card,s,"저축",s.savings,GREEN,()->a.group("저축 내역",recorded,"",SAVING,false));
-        bar(a,card,s,"소비",s.usage(),a.warm?0xffd4810b:BLUE,()->a.group("소비 내역",recorded,"",SPEND,false));
+        boolean payday=a.db.byPayday();
+        long used=payday?month.usage():s.usage();
+        bar(a,card,s,"소비",used,a.warm?0xffd4810b:BLUE,()->a.group("소비 내역",payday?span:recorded,"",SPEND,false));
         a.space(card,13);
         if(s.salary==0){
             a.message(card,"수입 거래에서 ‘월급’을 선택하면 월급 대비 비율이 표시돼요.");
             a.space(card,9);a.full(card,a.button("수입 내역에서 월급 선택",true,()->a.group("수입 내역",span,"",INCOME,false)));
         }else{
-            long rest=s.salary-s.savings-s.usage();
+            long rest=s.salary-s.savings-used;
             a.line(card);a.meta(card,rest<0?"월급 초과분":"저축·소비 후 월급",won(Math.abs(rest)),rest<0?RED:INK);
-            a.message(card,(span.has(a.today)?"오늘까지의 ":"이 기간의 ")+"월급 기준이에요. 소비는 환불을 뺀 지출이며 다른 수입은 비율에 포함하지 않아요.");
+            a.message(card,payday?"받은 월급을 기준으로 계산해요. 소비에는 전월 이월액을 포함하고 다음 달로 넘긴 금액은 제외해요.":(span.has(a.today)?"오늘까지의 ":"이 기간의 ")+"월급 기준이에요. 소비는 환불을 뺀 지출이며 다른 수입은 비율에 포함하지 않아요.");
         }
     }
     static void bar(MainActivity a,LinearLayout p,Summary s,String name,long value,int color,Runnable click){

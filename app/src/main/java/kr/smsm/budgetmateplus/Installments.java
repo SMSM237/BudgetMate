@@ -99,9 +99,12 @@ final class Installments {
     }
     // Use original part numbers even when a prepayment removed one or more parts.
     // Recorded repayments retain the date the user chose, including a bundled first instalment.
-    static long budgetAt(Entry original,Entry charge,int start){
+    static long budgetAt(Entry original,Entry charge,int start,CardBudget rule){
         if(charge.part==Repayments.EARLY||!Billing.assigned(original))return charge.at;
-        return periodAt(original,charge.part>0?charge.part-original.first:0,start);
+        int offset=charge.part>0?charge.part-original.first:0;
+        if(!rule.enabled())return periodAt(original,offset,start);
+        return rule.posted(original,charge.date(),offset,start).atTime(original.time())
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
     static Entry part(Entry e,int i,int start){
         Entry row=new Entry(e);row.principal=e.amount;row.approval=e.at;row.part=i+1;
@@ -113,14 +116,17 @@ final class Installments {
         return e.amount+"/"+title+"/"+source;
     }
     static List<Entry> project(List<Entry> originals,Span span,int start){
-        return project(originals,span,start,false);
+        return project(originals,span,start,CardBudget.USE);
+    }
+    static List<Entry> project(List<Entry> originals,Span span,int start,CardBudget rule){
+        return project(originals,span,start,false,rule);
     }
     static List<Entry> statement(List<Entry> originals,Span span,int start){
-        return project(originals,span,start,true);
+        return project(originals,span,start,true,CardBudget.USE);
     }
-    /** Both views match a full refund to the same original approval. Only the
-     * statement uses the card payment date to select rows for a period. */
-    private static List<Entry> project(List<Entry> originals,Span span,int start,boolean statement){
+    // The calendar statement excludes cash and early repayments. Both budget
+    // modes include them and match returns against the original approval.
+    private static List<Entry> project(List<Entry> originals,Span span,int start,boolean statement,CardBudget rule){
         List<Entry> result=new ArrayList<>();
         Map<String,List<Entry>> plans=new HashMap<>();
         List<Entry> refunds=new ArrayList<>();
@@ -171,7 +177,7 @@ final class Installments {
                     if(statement&&row.part==Repayments.EARLY)continue;
                     long bill=row.at;
                     if(!statement){
-                        row.at=budgetAt(plan,row,start);
+                        row.at=budgetAt(plan,row,start,rule);
                         if(Billing.assigned(plan)&&row.part!=Repayments.EARLY)row.billAt=bill;
                     }
                     if(row.at>=end||cancel!=null&&row.at>cancel.at)continue;
@@ -187,7 +193,8 @@ final class Installments {
                 charged+=payment(plan.amount,plan.months,i);
                 if(span.has(dateOf(at)))result.add(part(plan,i,start));
             }
-            if(!statement&&cancel!=null&&span.has(cancel.date())){
+            // A cancellation before the first debit has no effect on the payday budget.
+            if(!statement&&cancel!=null&&span.has(cancel.date())&&(!rule.enabled()||charged!=0||!Billing.assigned(plan))){
                 Entry reversal=new Entry(cancel);
                 reversal.principal=cancel.amount;reversal.approval=cancel.at;
                 reversal.amount=Math.abs(charged);if(charged<0)reversal.kind=SPEND;reversal.part=-1;reversal.reversalOf=plan.id;

@@ -51,6 +51,9 @@ public class ExtrasTest {
         View root=rv.apply(a,new FrameLayout(a));ImageView image=root.findViewById(R.id.widget_card);
         assertNotNull(image.getDrawable());assertEquals(masked.getContentDescription(),image.getContentDescription());
         assertTrue(image.performClick());assertEquals(BudgetWidget.OPEN,Shadows.shadowOf(a).getNextStartedActivity().getAction());
+        // The widget reads the real current cycle. Seed the same cycle even
+        // when this test is run after the December 2026 sample ledger.
+        a.today=LocalDate.now();a.refresh();a.db.setLimit(a.period,one.limit);
         AppTest.add(a,"예시 구매",960000,"쇼핑","국민카드",SPEND,10,0,0);
         a.go("settings");AppTest.tap(a,"예산 위젯");AppTest.render(a,false,"widgetOptions");
         Switch toggle=(Switch)AppTest.find(a.root,"위젯 금액 숨기기");assertTrue(toggle.isChecked());

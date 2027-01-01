@@ -96,6 +96,7 @@ final class Ledger {
         int days(){return (int)ChronoUnit.DAYS.between(from,to);}
         int left(LocalDate d){return (int)Math.min(days(),Math.max(0,ChronoUnit.DAYS.between(d,to)));}
         String title(){return days()==1?from.format(DATES.day):md(from)+" ~ "+md(to.minusDays(1));}
+        String budgetName(){return from.getYear()+"년 "+from.getMonthValue()+"월 예산";}
         String monthKey(){return YearMonth.from(from).toString();}
         List<Entry> select(List<Entry> all){
             ArrayList<Entry> r=new ArrayList<>();

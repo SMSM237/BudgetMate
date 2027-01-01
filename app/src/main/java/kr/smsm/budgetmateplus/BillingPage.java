@@ -96,7 +96,7 @@ final class BillingPage {
         }else if(Repayments.firstSettled(draft))a.message(c,"1회차는 중도상환에 포함됐어요. 할인을 수정해도 실제 납부액은 그대로 두고 잔금을 다시 계산해요.");
         else if(!draft.advances.isEmpty())a.message(c,"중도상환 일정은 유지하고 할인 조건만 수정할 수 있어요.");
         else if(draft.payDay==0)a.message(c,"가계부에는 거래일에 기록해요. 카드 청구일을 따로 지정할 수 있어요.");
-        else a.message(c,"매월 "+(draft.closeDay==31?"말일":draft.closeDay+"일")+" 마감 · 가계부 지출은 사용일에 기록해요.");
+        else a.message(c,"매월 "+(draft.closeDay==31?"말일":draft.closeDay+"일")+" 마감 · 월 예산은 "+(a.db.byPayday()?"월급일 이월":"사용일")+" 기준이에요.");
         a.space(c,12);a.line(c);a.space(c,13);
         LinearLayout offHead=a.heading(c,"청구할인",null);
         TextView compact=a.fit(offHead,a.chip("",GREEN,0xffe5f7ee));
@@ -162,6 +162,10 @@ final class BillingPage {
         }
         if(!paid)a.meta(root,draft.first>1?"가계부 시작일":"가계부 사용일",draft.date().toString(),INK);
         if(assigned(draft)&&!paid)a.meta(root,plan?"첫 청구일":"카드 청구일",first(draft).toString(),GREEN);
+        if(a.db.byPayday()&&assigned(draft)){
+            LocalDate date=paid?draft.advances.get(0).date:a.db.cardBudget().first(draft,a.start);
+            a.meta(root,plan?"첫 반영 예산":"반영 예산",cycle(date,a.start).budgetName(),INK);
+        }
         a.meta(root,"승인 금액",won(draft.amount),INK);
         a.meta(root,"청구할인",d>0?"−"+won(d):"없음",GREEN);
         if(plan&&draft.first>1)a.meta(root,"이전 회차 원금 제외","−"+won(draft.amount-Installments.outstanding(draft,draft.first-1)),SUB);

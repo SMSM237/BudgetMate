@@ -73,7 +73,11 @@ final class Book extends SQLiteOpenHelper {
         return out;
     }
     void removeCard(String name){
-        getWritableDatabase().delete("card_schedule","normalized=?",new String[]{Billing.key(name)});
+        String key=Billing.key(name);
+        getWritableDatabase().delete("card_schedule","normalized=?",new String[]{key});
+        if(key.equals(Billing.key(prefs.getString(MAIN_CARD,"")))){
+            prefs.edit().remove(MAIN_CARD).remove(PAYDAY).apply();
+        }
     }
     List<Entry> matching(Billing.Card card,Span span){
         List<Entry> rows=new ArrayList<>();String key=Billing.key(card.name);
@@ -195,7 +199,26 @@ final class Book extends SQLiteOpenHelper {
             "(kind=0 AND amount IN (SELECT amount FROM tx WHERE kind=0 AND (months>1 OR pay_day>0 OR first_bill<>0 OR discount_type<>0) AND stamp>=? AND stamp<?)))",
             new String[]{""+low,""+epoch(s.to),""+epoch(s.from),""+low,""+epoch(s.to)});
     }
-    List<Entry> list(Span s){return Installments.project(window(s),s,prefs.getInt("start",1));}
+    static final String PAYDAY="salaryDay",MAIN_CARD="mainCard";
+    static final String DEFER_ALL="alwaysDeferSub",FROM_PAYDAY="deferFromPayday";
+    int salaryDay(){return prefs.getInt(PAYDAY,0);}
+    String mainCard(){return prefs.getString(MAIN_CARD,"");}
+    boolean byPayday(){return salaryDay()>0;}
+    CardBudget cardBudget(){
+        if(!byPayday())return CardBudget.USE;
+        return new CardBudget(salaryDay(),cards().get(Billing.key(mainCard())),
+                prefs.getBoolean(DEFER_ALL,false),prefs.getBoolean(FROM_PAYDAY,true));
+    }
+    void savePayday(int day,String main,boolean alwaysDefer,boolean fromPayday){
+        if(day<0||day>31||day>0&&!cards().containsKey(Billing.key(main)))throw new IllegalArgumentException();
+        prefs.edit().putInt(PAYDAY,day).putString(MAIN_CARD,main)
+             .putBoolean(DEFER_ALL,alwaysDefer).putBoolean(FROM_PAYDAY,fromPayday).apply();
+    }
+    List<Entry> list(Span s){return list(s,prefs.getInt("start",1),cardBudget());}
+    List<Entry> byUse(Span s){return list(s,prefs.getInt("start",1),CardBudget.USE);}
+    List<Entry> list(Span s,int start,CardBudget rule){
+        return Installments.project(window(s),s,start,rule);
+    }
     List<Entry> statement(YearMonth month){
         Span span=Ledger.month(month,1);
         return Installments.statement(window(span),span,prefs.getInt("start",1));

@@ -28,6 +28,7 @@ public class MainActivity extends BaseScreen {
     LocalDate today,anchor;
     YearMonth selectedMonth;
     Span current,period,focusSpan;
+    CardBudget cardBudget=CardBudget.USE;
     int start,mode=2,pageSize=55;
     float previousHome=-1;
     String previousKey="";
@@ -40,6 +41,8 @@ public class MainActivity extends BaseScreen {
     boolean editingIncrease;
     Span budgetPeriod;
     int dayDraft;
+    boolean listByUse,groupByUse;
+    final PaydayPage payday=new PaydayPage(this);
     String entry="";
     int caret;
     Entry edit;
@@ -56,7 +59,7 @@ public class MainActivity extends BaseScreen {
     final CardPage cards=new CardPage(this);
     final IssuerEditor issuer=new IssuerEditor(this);
     final ReviewPage review=new ReviewPage(this);
-    private boolean isForm(){return Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","test","settings","search","model","history","backup","legacy").contains(page);}
+    private boolean isForm(){return Arrays.asList("budget","pad","start","payday","edit","repay","billing","cards","notices","test","settings","search","model","history","backup","legacy").contains(page);}
     private final BroadcastReceiver changes=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
             if(!isForm()&&!isFinishing()){today=LocalDate.now();show();}
@@ -81,7 +84,7 @@ public class MainActivity extends BaseScreen {
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        if(BudgetWidget.OPEN.equals(intent.getAction())&&!Arrays.asList("budget","pad","start","edit","repay","billing","cards","notices","history","test","backup","legacy").contains(page)){
+        if(BudgetWidget.OPEN.equals(intent.getAction())&&!Arrays.asList("budget","pad","start","payday","edit","repay","billing","cards","notices","history","test","backup","legacy").contains(page)){
             today=LocalDate.now();selectedMonth=null;refresh();tab(0);
         }
     }
@@ -101,7 +104,7 @@ public class MainActivity extends BaseScreen {
         super.onConfigurationChanged(c);density=getResources().getDisplayMetrics().density;contentWidth=dp(c.screenWidthDp);show();
     }
     void refresh(){
-        start=pref.getInt("start",1);current=cycle(today,start);
+        start=pref.getInt("start",1);current=cycle(today,start);cardBudget=db.cardBudget();
         period=selectedMonth==null?current:month(selectedMonth,start);
         limit=db.limit(period);
     }
@@ -120,6 +123,7 @@ public class MainActivity extends BaseScreen {
             case "budget":budget();break;
             case "pad":keypad();break;
             case "start":startPage();break;
+            case "payday":payday.draw();break;
             case "edit":editor();break;
             case "repay":repayment.draw();break;
             case "billing":billing.draw();break;
@@ -137,7 +141,9 @@ public class MainActivity extends BaseScreen {
         }
     }
     void go(String p){hide();if(!page.equals(p))stack.push(page);page=p;pageSize=55;show();}
-    @Override void tab(int i){
+    @Override void tab(int i){openTab(i,false);}
+    void openTab(int i,boolean byUse){
+        listByUse=i==1&&byUse&&cardBudget.enabled();
         stack.clear();hide();kindFilter=-1;pageSize=55;page=new String[]{"home","list","stats","search"}[i];
         anchor=period.has(today)?today:period.to.minusDays(1);mode=2;show();
     }
@@ -187,6 +193,7 @@ public class MainActivity extends BaseScreen {
         }else gap();
         action(bar,ic_circleplus,"거래 추가",()->begin(null));action(bar,ic_gear,"설정",()->go("settings"));
         Summary s=new Summary(db.list(period),today);
+        Summary usage=cardBudget.enabled()?new Summary(db.byUse(period),today):s;
         heroCard(first,period,limit+db.increase(period),s,true);
         if(wide)categories(first,s,period,true);
         if(start!=1&&(widthDp()<380||period.from.getYear()!=today.getYear())){
@@ -201,7 +208,7 @@ public class MainActivity extends BaseScreen {
             LinearLayout box=card(second,11);
             setting(box,ic_swap,"내 계좌 이체 후보 "+pairs+"쌍","입금과 출금을 함께 확인하세요",()->go("transfers"));
         }
-        recent(second,s);
+        recent(second,usage);
         if(!wide&&s.count>0)categories(first,s,period,true);
     }
     Hero heroCard(LinearLayout p,Span span,long base,Summary s,boolean details){
@@ -228,7 +235,11 @@ public class MainActivity extends BaseScreen {
         if(details){
             line(bottom);
             LocalDate d=span.has(today)?today:span.to.minusDays(1);
-            long daily=new Summary(db.list(day(d))).spent,weekly=new Summary(db.list(week(d))).spent;
+            long daily=new Summary(db.byUse(day(d))).spent,weekly=new Summary(db.byUse(week(d))).spent;
+            if(cardBudget.enabled()){
+                TextView basis=full(bottom,scale(one("월급일 "+cardBudget.salaryDay+"일 · 카드 이월 적용  |  일간·주간은 사용일 기준",12,SUB,false),10,12));
+                press(basis,payday::open);space(bottom,5);
+            }
             LinearLayout totals=full(card,row());pad(totals,4,0);
             boolean now=span.has(today);
             String[] labels={now?"오늘 지출":"마지막 날 지출",now?"이번 주 지출":"마지막 주 지출",now?"이번 달 수입":"기간 수입"};
@@ -257,7 +268,7 @@ public class MainActivity extends BaseScreen {
     }
     void recent(LinearLayout p,Summary s){
         LinearLayout c=card(p,wide?17:16);c.setPadding(dp(17),dp(12),dp(17),dp(8));
-        LinearLayout head=heading(c,"최근 내역",()->tab(1));
+        LinearLayout head=heading(c,"최근 내역",()->openTab(1,true));
         if(s.pending>0){
             TextView waiting=fit(head,chip("확인 대기 "+s.pending+"건",0xff94530c,0xfffff1ce));
             press(waiting,()->group("확인 대기",period,"",-1,true));
@@ -291,7 +302,7 @@ public class MainActivity extends BaseScreen {
             transaction(c,e,!wide&&!d.equals(today));
         }
     }
-    void dateLabel(LinearLayout p,LocalDate d){dateLabel(p,d,new Summary(db.list(day(d))).spent);}
+    void dateLabel(LinearLayout p,LocalDate d){dateLabel(p,d,new Summary(db.byUse(day(d))).spent);}
     void dateLabel(LinearLayout p,LocalDate d,long spend){
         LinearLayout h=full(p,row());h.setMinimumHeight(dp(34));
         flex(h,one((d.equals(today)?"오늘  ·  ":d.equals(today.minusDays(1))?"어제  ·  ":"")+d.format(DATES.day),12.7f,MUTE,true));
@@ -331,7 +342,16 @@ public class MainActivity extends BaseScreen {
             full(detail,scale(one(ref,11.8f,SUB,false),10,12));
         }else if(e.billAt!=0){
             String ref=md(dateOf(e.billAt))+" 청구";
-            if(e.part==Billing.BILL&&e.appliedDiscount>0)ref="승인 "+won(e.principal)+"  ·  "+ref;
+            if(cardBudget.enabled()){
+                Entry origin=e.original();
+                int offset=e.part>0?e.part-e.first:0;
+                LocalDate bill=dateOf(e.billAt);
+                ref=md(origin.date())+(e.first>1?" 시작":" 사용")+" · "+md(bill)+" 납부";
+                if(cardBudget.carry(origin,bill,offset)){
+                    LocalDate budget=cardBudget.posted(origin,bill,offset,start);
+                    ref+=" · "+cycle(budget,start).from.getMonthValue()+"월 이월";
+                }
+            }else if(e.part==Billing.BILL&&e.appliedDiscount>0)ref="승인 "+won(e.principal)+"  ·  "+ref;
             full(detail,scale(one(ref,11.8f,SUB,false),10,12));
         }else if(e.part==Billing.BILL&&e.appliedDiscount>0)full(detail,one("승인 "+won(e.principal),11.5f,SUB,false));
         space(r,6);LinearLayout right=fit(r,col());right.setGravity(Gravity.RIGHT);
@@ -366,6 +386,7 @@ public class MainActivity extends BaseScreen {
         }
     }
     void group(String title,Span span,String cat,int kind,boolean pending){
+        groupByUse=pending||page.equals("stats")&&mode!=2||page.equals("list")&&listByUse;
         groupTitle=title;focusSpan=span;filter=cat;groupKind=kind;onlyPending=pending;go("group");
     }
     void listPage(boolean group){
@@ -380,13 +401,18 @@ public class MainActivity extends BaseScreen {
         LinearLayout title=heading(filters,span.title(),group?null:this::chooseMonth);
         if(!group){
             TextView organize=fit(title,chip("거래 정리",primary,pale));organize.setMinHeight(dp(37));press(organize,review::open);
+            if(cardBudget.enabled()){
+                space(filters,10);
+                segment(filters,new String[]{"월 예산 · 이월 반영","사용일 내역"},listByUse?1:0,
+                        i->{listByUse=i==1;pageSize=55;show();});
+            }
             List<Integer> kinds=Arrays.asList(-1,SPEND,INCOME,SAVING,MOVE);
             space(filters,10);segment(filters,new String[]{"전체","지출","수입","저축","제외"},kinds.indexOf(kindFilter),i->{kindFilter=kinds.get(i);pageSize=55;show();});
         }
         int activeKind=group?groupKind:kindFilter;
         ArrayList<Entry> matches=new ArrayList<>();
         boolean imported=false;
-        List<Entry> all=db.list(span);
+        List<Entry> all=(group?groupByUse:listByUse)?db.byUse(span):db.list(span);
         for(Entry e:all){
             if(ImportCategories.file(e)&&e.part!=Repayments.EARLY&&span.has(e.original().date()))imported=true;
             if(group&&onlyPending&&!e.pending())continue;
@@ -460,11 +486,12 @@ public class MainActivity extends BaseScreen {
     void stats(){
         layout("지출 분석",false,2);gap();action(bar,ic_search,"AI 검색",()->tab(3));
         segment(first,new String[]{"일간","주간","월간"},mode,i->{mode=i;show();});space(first,11);
-        Span span=statisticsSpan();Summary s=new Summary(db.list(span),today);
+        Span span=statisticsSpan();Summary s=new Summary(mode==2?db.list(span):db.byUse(span),today);
         LinearLayout c=card(first,15);LinearLayout r=full(c,row());
         action(r,ic_back,"이전 기간",()->shift(-1));TextView label=flex(r,center((span.from.getYear()==today.getYear()?"":span.from.getYear()+"년 ")+span.title(),13.4f,SUB,true));
         press(label,()->{anchor=today;show();});action(r,ic_next,"다음 기간",()->shift(1));
         TextView total=full(c,one(won(s.spent),s.spent>99999999?25:31,INK,true));press(total,()->group("지출 내역",span,"",SPEND,false));
+        if(cardBudget.enabled())full(c,one(mode==2?"월급일 기준 · 카드 이월 반영":"사용일 기준",12.3f,GREEN,true));
         space(c,5);full(c,one("지출·환불 "+s.count+"건   ·   수입 "+won(s.income),12.6f,MUTE,false));
         space(c,10);
         int n=mode==0?6:span.days();long[] bars=new long[n];String[] x=new String[n];
@@ -483,6 +510,16 @@ public class MainActivity extends BaseScreen {
             space(c,10);line(c);space(c,7);meta(c,"가장 큰 지출  ·  "+(mode==0?peak*4+"~"+(peak+1)*4+"시":md(span.from.plusDays(peak))),won(bars[peak]),INK);
         }
         if(mode==2){
+            if(cardBudget.enabled()){
+                // Include only the portion carried into this month. Plain usage
+                // and actual early payments already belong to their own period.
+                long carried=0;
+                for(Entry item:s.items)if(item.billAt!=0){
+                    int offset=item.part>0?item.part-item.first:0;
+                    if(cardBudget.carry(item.original(),dateOf(item.billAt),offset))carried+=item.spend();
+                }
+                if(carried!=0)meta(c,"지출 중 전월 이월액",won(carried),BLUE);
+            }
             long increase=db.increase(span);
             if(increase>0){
                 space(c,8);line(c);meta(c,"일회성 증액","+"+won(increase),GREEN);
@@ -530,7 +567,7 @@ public class MainActivity extends BaseScreen {
             space(c,9);TextView clear=fit(c,chip("다른 질문 보기",SUB,FAINT));press(clear,()->runSearch(""));
         }
         if(search.isEmpty()){
-            if(wide)recent(second,new Summary(db.list(period)));
+            if(wide)recent(second,new Summary(db.byUse(period)));
             return;
         }
         int ticket=renderVersion;
@@ -543,7 +580,7 @@ public class MainActivity extends BaseScreen {
         queryWork=ModelHost.worker.submit(()->{
             try{
                 LocalAI.Query q=LocalAI.query(input,when,firstDay,span);
-                List<Entry> pool=db.list(q.span);
+                List<Entry> pool=q.budgetPeriod?db.list(q.span):db.byUse(q.span);
                 boolean free=false;
                 for(Search.Clause clause:q.positive)if(clause.category.isEmpty())free=true;
                 for(Search.Clause clause:q.negative)if(clause.category.isEmpty())free=true;
@@ -570,6 +607,7 @@ public class MainActivity extends BaseScreen {
     void present(LinearLayout target,LocalAI.Query q,List<Entry> hits,boolean basic){
         target.removeAllViews();
         LinearLayout answer=card(target);heading(answer,q.range,null);
+        if(cardBudget.enabled())full(answer,one(q.budgetPeriod?"월 예산 · 카드 이월 반영":"사용일 기준",12.3f,GREEN,true));
         if(!q.summary().isEmpty()){space(answer,8);full(answer,text(q.summary(),13.2f,SUB,true));}
         if(basic){space(answer,9);message(answer,"모델을 실행하지 못해 기본 조건과 직접 일치하는 글자로 검색했어요.");}
         space(answer,10);
@@ -720,6 +758,7 @@ public class MainActivity extends BaseScreen {
         final TextView perDay=daily;
         IncomeBudget.link(this,info,period,s);line(info);
         setting(info,ic_cal,"월 시작일","매월 "+start+"일  ·  "+period.title(),this::startPicker);
+        payday.setting(info);
         Runnable update=()->{
             long amount=draftAmount();
             if(amount>sliderMax)sliderMax=((amount+999999)/1000000)*1000000;
@@ -830,7 +869,7 @@ public class MainActivity extends BaseScreen {
     void startPage(){
         layout("월 시작일",true,-1);Span span=cycle(today,dayDraft);
         if(wide){
-            heroCard(first,span,db.limit(current)+db.increase(span),new Summary(db.list(span),today),false);
+            heroCard(first,span,db.limit(current)+db.increase(span),new Summary(db.list(span,dayDraft,db.cardBudget()),today),false);
             LinearLayout desc=card(first);heading(desc,"예산 기간",null);space(desc,15);full(desc,text(span.title(),23,INK,true));
             space(desc,10);message(desc,"오늘 포함 "+span.left(today)+"일 남음");
         }
@@ -1029,11 +1068,15 @@ public class MainActivity extends BaseScreen {
             }
             int changes=db.saveAndRefresh(edit,learn,propagate?cycle(edit.date(),start):null,link,issuer.changed()?issuer.extra:Collections.emptySet());
             BudgetWidget.refresh(this);
-            LocalDate applied=Repayments.firstSettled(edit)?edit.advances.get(0).date:edit.date();
+            boolean onBill=cardBudget.enabled()&&Billing.assigned(edit)&&edit.kind==SPEND&&edit.months>0;
+            LocalDate budgetDate=onBill?cardBudget.first(edit,start):edit.date();
+            // Stay on the original usage period when editing a recent transaction.
+            boolean showUsage="list".equals(stack.peek())&&listByUse||"home".equals(stack.peek());
+            LocalDate applied=Repayments.firstSettled(edit)?edit.advances.get(0).date:showUsage?edit.date():budgetDate;
             if((edit.months<=1||newEntry)&&!period.has(applied)&&("home".equals(stack.peek())||"list".equals(stack.peek()))){
                 selectedMonth=YearMonth.from(cycle(applied,start).from);anchor=applied;
             }
-            toast(link?edit.source+" · "+fmt(changes+1)+"건과 이후 같은 카드에 적용해요.":issuer.changed()&&!issuer.extra.isEmpty()?edit.source+" · "+fmt(changes+1)+"건에 적용했어요.":changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":Billing.assigned(edit)?md(applied)+" 사용  ·  "+md(Billing.first(edit))+" 청구 예정":"저장했어요.");back();
+            toast(link?edit.source+" · "+fmt(changes+1)+"건과 이후 같은 카드에 적용해요.":issuer.changed()&&!issuer.extra.isEmpty()?edit.source+" · "+fmt(changes+1)+"건에 적용했어요.":changes>0?"같은 사용처 "+changes+"건도 분류했어요.":Repayments.firstSettled(edit)?"1회차 포함 내역을 저장했어요.":onBill?md(Billing.first(edit))+" 납부  ·  "+cycle(budgetDate,start).budgetName():Billing.assigned(edit)?md(edit.date())+" 사용  ·  "+md(Billing.first(edit))+" 청구 예정":"저장했어요.");back();
         }));
         suggest.run();
     }
@@ -1042,6 +1085,7 @@ public class MainActivity extends BaseScreen {
         long increase=db.increase(period);
         setting(c,ic_wallet,"월 예산",(limit==0?"기본 예산 설정":"기본 "+won(limit))+(increase>0?"  ·  증액 "+won(increase):""),this::openBudget);
         setting(c,ic_cal,"월 시작일","매월 "+start+"일  ·  "+current.title(),this::startPicker);
+        payday.setting(c);
         boolean access=MoneyListener.access(this);
         setting(c,ic_credit,"카드별 결제일","결제일 · 이용 마감일  ·  "+db.cards().size()+"개 등록",cards::open);
         setting(c,ic_list,"거래 정리","카드사 미지정 · 미분류 · 여러 건 지정",review::open);

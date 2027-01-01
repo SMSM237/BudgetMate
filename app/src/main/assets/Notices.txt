@@ -1,5 +1,5 @@
-BudgetMate 0.8.4
-Copyright (c) 2026 SMSM
+BudgetMate 0.8.5
+Copyright (c) 2026-2027 SMSM
 
 multilingual-e5-small by intfloat, MIT license
 https://huggingface.co/intfloat/multilingual-e5-small

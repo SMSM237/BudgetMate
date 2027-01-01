@@ -252,7 +252,7 @@ final class HistoryPage {
         LinearLayout c=a.card(a.first);
         a.heading(c,data.origin,null);a.space(c,6);
         a.full(c,a.text(data.range.from.getYear()+"년 "+data.range.title(),13,SUB,false));
-        for(Entry tx:data.items)if(Billing.active(tx)){a.space(c,5);a.message(c,"가계부는 사용일 기준으로 할인 후 지출을 계산해요. 카드 청구일은 따로 표시해요.");break;}
+        for(Entry tx:data.items)if(Billing.active(tx)){a.space(c,5);a.message(c,a.db.byPayday()?"월급일과 메인 카드 설정에 따라 다음 달로 이월한 금액은 이 기간의 순지출에서 빠져요.":"가계부는 사용일 기준으로 할인 후 지출을 계산해요. 카드 청구일은 따로 표시해요.");break;}
         a.space(c,9);
         if(!data.notice.isEmpty()){a.message(c,data.notice);a.space(c,8);}
         ArrayList<String> captions=new ArrayList<>();
@@ -301,13 +301,14 @@ final class HistoryPage {
         a.space(c,12);
         TextView save=a.full(c,a.button("",false,this::commit));
         List<Entry> before=a.db.window(data.range);
-        long already=new Summary(Installments.project(before,data.range,a.start)).spent;
+        CardBudget budget=a.db.cardBudget();
+        long already=new Summary(Installments.project(before,data.range,a.start,budget)).spent;
         Map<History.Row,TextView> chips=new LinkedHashMap<>();
         Runnable update=()->{
             List<Entry> selected=plan.chosen();Summary sums=new Summary(selected,a.today);
             if(!selected.isEmpty()){
                 List<Entry> combined=new ArrayList<>(before);combined.addAll(selected);
-                sums.spent=new Summary(Installments.project(combined,data.range,a.start)).spent-already;
+                sums.spent=new Summary(Installments.project(combined,data.range,a.start,budget)).spent-already;
             }
             totals.setText("순지출 "+won(sums.spent)+"  ·  수입 "+won(sums.income)+
                 (sums.savings>0?"\n저축 "+won(sums.savings):"")+(sums.extra>0?"\n예산에 더할 수입 +"+won(sums.extra):""));

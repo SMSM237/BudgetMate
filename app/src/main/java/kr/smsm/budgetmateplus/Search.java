@@ -11,6 +11,7 @@ import static kr.smsm.budgetmateplus.LocalAI.norm;
  * Only ledger rows determine the result set and amounts. */
 class Search {
     Span span;
+    boolean budgetPeriod;
     String range="",term="",cat="",order="";
     boolean installmentsOnly,excludeInstallments,earlyOnly;
     int termMonths;
@@ -74,9 +75,9 @@ class Search {
                 case "지난주":span=week(today.minusWeeks(1));break;
                 case "지지난주":span=week(today.minusWeeks(2));break;
                 case "이번주":span=week(today);break;
-                case "지지난달":span=month(ym.minusMonths(2),start);break;
-                case "지난달":span=month(ym.minusMonths(1),start);break;
-                case "이번달":span=cycle(today,start);break;
+                case "지지난달":budgetPeriod=true;span=month(ym.minusMonths(2),start);break;
+                case "지난달":budgetPeriod=true;span=month(ym.minusMonths(1),start);break;
+                case "이번달":budgetPeriod=true;span=cycle(today,start);break;
                 default:LocalDate first=today.withDayOfYear(1).minusYears(part.equals("작년")?1:0);
                          span=new Span(first,first.plusYears(1));break;
             }
@@ -84,6 +85,9 @@ class Search {
         }else if(s.matches(".*(전체|모든|지금까지|지금껏|그동안|언제|마지막|역대).*")){
             span=new Span(LocalDate.of(1900,1,1),today.plusDays(1));all=true;
         }
+        // Default/relative months follow the displayed budget. Explicit calendar
+        // dates, days and weeks keep searching by use.
+        budgetPeriod=budgetPeriod||span==current;
         if(!span.from.isBefore(span.to))throw new DateTimeException("empty");
         weekend=s.contains("주말");weekday=s.contains("평일");
         if(weekend||weekday)conditions.add(weekend?"주말":"평일");

@@ -15,7 +15,7 @@ import static kr.smsm.budgetmateplus.Ledger.*;
 /** Portable, authenticated data, independent of APK signature, package and device.
  * No SQL, serialized objects or filenames are accepted from another device. */
 final class LedgerBackup {
-    private static final int LEGACY=0x424D4201, CARDS=0x424D4202, MAGIC=0x424D4203, LIMIT=24*1024*1024, ROWS=120000;
+    private static final int LEGACY=0x424D4201, CARDS=0x424D4202, CARD_STATE=0x424D4203, MAGIC=0x424D4204, LIMIT=24*1024*1024, ROWS=120000;
     private static final int SALT=16, IV=12, HEADER=4+SALT+IV;
     private static final String[] TABLES={"card_schedule","budget","budget_increase","labels","tx","tx_card","issuer_rule"};
     private static final String[][] FIELDS={
@@ -38,12 +38,12 @@ final class LedgerBackup {
         final List<String> cards=new ArrayList<>();
         final Options options;
         final int existing;
-        final boolean legacy,hasCardState;
+        final boolean legacy,hasCardState,hasPayday;
         Preview(byte[] payload,byte[] previous,int existing,int magic)throws IOException{
-            legacy=magic==LEGACY;hasCardState=magic==MAGIC;
+            legacy=magic==LEGACY;hasPayday=magic==MAGIC;hasCardState=hasPayday||magic==CARD_STATE;
             this.payload=payload;this.previous=previous;this.existing=existing;
             try(DataInputStream in=reader(payload)){
-                options=new Options(in);
+                options=new Options(in,hasPayday);
                 readTables(in,this,null,false);
             }
         }
@@ -51,14 +51,20 @@ final class LedgerBackup {
     }
     static final class Options {
         final int start;
+        final int salaryDay;
+        final boolean alwaysDefer,fromPayday;
+        final String mainCard;
         final boolean[] flags=new boolean[FLAGS.length];
         final Set<String> apps=new TreeSet<>();
         Options(SharedPreferences prefs){
             start=prefs.getInt("start",1);
+            salaryDay=prefs.getInt(Book.PAYDAY,0);
+            mainCard=prefs.getString(Book.MAIN_CARD,"");
+            alwaysDefer=prefs.getBoolean(Book.DEFER_ALL,false);fromPayday=prefs.getBoolean(Book.FROM_PAYDAY,true);
             for(int j=0;j<FLAGS.length;j++)flags[j]=prefs.getBoolean(FLAGS[j],DEFAULTS[j]);
             apps.addAll(prefs.getStringSet("apps",Collections.emptySet()));
         }
-        Options(DataInputStream in)throws IOException{
+        Options(DataInputStream in,boolean hasPayday)throws IOException{
             start=in.readInt();require(start>=1&&start<=31);
             for(int j=0;j<FLAGS.length;j++){int b=in.readUnsignedByte();require(b<=1);flags[j]=b==1;}
             int n=in.readInt();require(n>=0&&n<=4096);
@@ -66,15 +72,33 @@ final class LedgerBackup {
                 String pkg=string(in);
                 require(pkg.length()<=255&&pkg.matches("[a-zA-Z0-9_.]+")&&apps.add(pkg));
             }
+            salaryDay=hasPayday?in.readUnsignedByte():0;
+            mainCard=hasPayday?string(in):"";
+            int opts=hasPayday?in.readUnsignedByte():2;
+            require(opts<=3&&salaryDay<=31&&mainCard.length()<=44&&(salaryDay==0||!Billing.key(mainCard).isEmpty()));
+            alwaysDefer=(opts&1)!=0;fromPayday=(opts&2)!=0;
+        }
+        // A pending restore from an older app contains only the original options.
+        static Options pending(byte[] bytes)throws IOException{
+            DataInputStream in=reader(bytes);
+            Options legacy=new Options(in,false);
+            if(in.available()==0)return legacy;
+            in=reader(bytes);
+            Options current=new Options(in,true);require(in.available()==0);
+            return current;
         }
         void write(DataOutputStream out)throws IOException{
             out.writeInt(start);
             for(boolean b:flags)out.writeBoolean(b);
             out.writeInt(apps.size());
             for(String s:apps)string(out,s);
+            out.writeByte(salaryDay);string(out,mainCard);
+            out.writeByte((alwaysDefer?1:0)|(fromPayday?2:0));
         }
         boolean apply(SharedPreferences prefs){
-            SharedPreferences.Editor edit=prefs.edit().putInt("start",start).putStringSet("apps",new HashSet<>(apps));
+            SharedPreferences.Editor edit=prefs.edit().putInt("start",start).putInt(Book.PAYDAY,salaryDay)
+                .putString(Book.MAIN_CARD,mainCard).putBoolean(Book.DEFER_ALL,alwaysDefer)
+                .putBoolean(Book.FROM_PAYDAY,fromPayday).putStringSet("apps",new HashSet<>(apps));
             for(int j=0;j<FLAGS.length;j++)edit.putBoolean(FLAGS[j],flags[j]);
             return edit.commit();
         }
@@ -230,7 +254,7 @@ final class LedgerBackup {
     }
     static Preview preview(Book book,InputStream input,char[] password)throws IOException,GeneralSecurityException{
         byte[] header=new byte[HEADER];new DataInputStream(input).readFully(header);
-        int magic=java.nio.ByteBuffer.wrap(header).getInt();require(magic==MAGIC||magic==CARDS||magic==LEGACY);
+        int magic=java.nio.ByteBuffer.wrap(header).getInt();require(magic==MAGIC||magic==CARD_STATE||magic==CARDS||magic==LEGACY);
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] b=new byte[16384];
         for(int n;(n=input.read(b))!=-1;){
             if(bytes.size()+n>LIMIT+16)throw new TooLarge();
@@ -253,7 +277,7 @@ final class LedgerBackup {
         if(android.database.DatabaseUtils.longForQuery(db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name='restore_pending'",null)==0)return;
         try(Cursor c=db.rawQuery("SELECT options FROM restore_pending",null)){
             if(!c.moveToFirst())return;
-            try{if(!new Options(reader(c.getBlob(0))).apply(prefs))return;}
+            try{if(!Options.pending(c.getBlob(0)).apply(prefs))return;}
             catch(IOException ex){throw new SQLiteException("Invalid pending settings");}
         }
         db.delete("restore_pending",null,null);
@@ -264,7 +288,7 @@ final class LedgerBackup {
             db.beginTransaction();
             try(DataInputStream in=reader(plan.payload)){
                 if(!MessageDigest.isEqual(fingerprint(db,book.prefs),plan.previous))throw new Changed();
-                Options options=new Options(in);
+                Options options=new Options(in,plan.hasPayday);
                 readTables(in,plan,db,prefsOnly);
                 if(!prefsOnly){
                     CardLinks.backfill(db);

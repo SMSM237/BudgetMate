@@ -75,7 +75,7 @@ final class CardPage {
         a.full(example,a.one("오늘 사용하면 "+md(first)+" 청구",15,INK,true));a.space(example,6);
         a.message(example,"이용 기간  "+md(point(month.minusMonths(1),close).plusDays(1))+" ~ "+md(point(month,close)));
         a.space(form,8);
-        a.message(form,"가계부 지출은 사용일 기준이에요. 마감일은 명세서의 이용 기간 마지막 날로 지정하세요.");
+        a.message(form,"마감일은 명세서의 이용 기간 마지막 날로 지정하세요.");
         a.space(form,6);
         CheckBox existing=a.full(form,new CheckBox(a));existing.setTextColor(INK);existing.setTextSize(13);existing.setChecked(apply);
         existing.setText("선택한 달의 기존 승인 건에도 적용");
@@ -92,7 +92,7 @@ final class CardPage {
             int count=apply?a.db.matching(card,period).size():0;
             if(count>0||overwrite&&editing.isEmpty()){
                 new AlertDialog.Builder(a).setTitle(n+" 결제일을 변경할까요?")
-                    .setMessage(card.subtitle()+"\n"+(apply?period.title()+" 승인 건 중 "+count+"건의 청구 일정을 바꿔요. 가계부의 지출일은 유지해요. 첫 결제일을 직접 정했거나 중도상환한 거래는 제외해요.":"기존 거래는 그대로 유지하고 새 거래부터 적용해요."))
+                    .setMessage(card.subtitle()+"\n"+(apply?period.title()+" 승인 건 중 "+count+"건의 청구 일정을 바꿔요. 원래 사용일은 유지해요. 첫 결제일을 직접 정했거나 중도상환한 거래는 제외해요.":"기존 거래는 그대로 유지하고 새 거래부터 적용해요."))
                     .setNegativeButton("취소",null).setPositiveButton("저장",(dialog,i)->save(card,period)).show();
             }else save(card,period);
         }));
@@ -102,18 +102,20 @@ final class CardPage {
         for(Billing.Card card:saved.values()){
             LinearLayout r=a.full(cards,a.row());r.setMinimumHeight(a.dp(65));
             a.emblem(r,ic_credit,INK,a.pale,34);a.space(r,10);
-            LinearLayout text=a.flex(r,a.col());a.full(text,a.one(card.name,15,INK,true));a.space(text,4);
+            LinearLayout text=a.flex(r,a.col());a.full(text,a.one((a.cardBudget.enabled()&&a.cardBudget.primary(card.name)?"메인 · ":"")+card.name,15,INK,true));a.space(text,4);
             a.full(text,a.one(card.subtitle(),12.3f,SUB,false));
             a.press(r,()->{if(choosing())use(card);else edit(card);});
             TextView more=a.fit(r,a.chip(choosing()?"선택":"수정",a.primary,a.pale));a.press(more,()->{if(choosing())use(card);else edit(card);});
             if(!choosing()){
                 a.space(r,4);TextView delete=a.fit(r,a.chip("삭제",RED,FAINT));
                 a.press(delete,()->new AlertDialog.Builder(a).setTitle(card.name+" 결제일을 삭제할까요?")
-                    .setMessage("저장된 거래의 결제일은 그대로 유지해요.").setNegativeButton("취소",null)
-                    .setPositiveButton("삭제",(d,i)->{a.db.removeCard(card.name);open();}).show());
+                    .setMessage("저장된 거래의 결제일은 그대로 유지해요."+
+                        (a.cardBudget.enabled()&&a.cardBudget.primary(card.name)?" 메인 카드를 삭제하면 월급일 이월이 꺼져요.":"")).setNegativeButton("취소",null)
+                    .setPositiveButton("삭제",(d,i)->{a.db.removeCard(card.name);BudgetWidget.refresh(a);open();}).show());
             }
             a.line(cards);
         }
+        if(!choosing()&&!"payday".equals(a.stack.peek()))a.payday.setting(cards);
         if(!choosing())IssuerEditor.manage(a);
         a.space(cards,13);a.message(cards,"새 알림과 거래 파일은 결제 수단이 등록한 카드와 일치할 때만 결제일을 적용해요. 휴일로 날짜가 달라지면 거래에서 첫 결제일을 수정하세요.");
     }
@@ -132,14 +134,24 @@ final class CardPage {
         if(billed(statementMonth).isEmpty()&&!billed(statementMonth.plusMonths(1)).isEmpty())statementMonth=statementMonth.plusMonths(1);
         a.go("bills");
     }
+    Span budgetFor(Entry row,CardBudget rule){
+        return cycle(dateOf(Installments.budgetAt(row.original(),row,a.start,rule)),a.start);
+    }
     void statement(){
         a.layout("카드 청구 예정",true,-1);
         a.gap();TextView manage=a.fit(a.bar,a.chip("결제일 관리",a.primary,a.pale));manage.setMinHeight(a.dp(38));a.press(manage,this::open);
         List<Entry> rows=billed(statementMonth);
         Map<String,List<Entry>> groups=new TreeMap<>();
+        CardBudget rule=a.db.cardBudget();
+        Map<LocalDate,Long> totals=new TreeMap<>();
         long fees=0,off=0;
         for(Entry e:rows){
             String key=e.date()+"|"+e.source;
+            if(rule.enabled()){
+                Span period=budgetFor(e,rule);
+                totals.merge(period.from,e.spend(),Long::sum);
+                key+="|"+period.monthKey();
+            }
             groups.computeIfAbsent(key,k->new ArrayList<>()).add(e);
             off+=e.part==Billing.CREDIT?e.amount:e.appliedDiscount;fees+=e.fee;
         }
@@ -158,7 +170,12 @@ final class CardPage {
         a.meta(c,"예상 이자",won(fees),INK);
         a.meta(c,"청구할인",off>0?"−"+won(off):"없음",GREEN);
         a.space(c,9);a.line(c);a.space(c,10);
-        a.message(c,"카드 대금을 낼 달에 모아 보여 줘요. 사용일에 기록한 지출은 청구일에 다시 더하지 않아요. 환불과 중도상환은 내역에서 확인하세요.");
+        if(rule.enabled()&&!totals.isEmpty()){
+            a.heading(c,"예산별 청구액",null);a.space(c,4);
+            for(Map.Entry<LocalDate,Long> t:totals.entrySet())
+                a.meta(c,cycle(t.getKey(),a.start).budgetName(),won(t.getValue()),INK);
+            a.space(c,7);a.message(c,"월급일 "+rule.salaryDay+"일  ·  메인 "+rule.main.name+"\n환불과 중도상환은 거래 내역에서 확인하세요.");
+        }else if(!rule.enabled())a.message(c,"카드 대금을 낼 달에 모아 보여 줘요. 사용일에 기록한 지출은 청구일에 다시 더하지 않아요. 환불과 중도상환은 내역에서 확인하세요.");
         if(groups.isEmpty()){
             LinearLayout empty=a.card(a.second);
             a.heading(empty,"이달은 예정된 청구가 없어요",null);a.space(empty,10);
@@ -168,7 +185,11 @@ final class CardPage {
             Entry e=group.get(0);LinearLayout b=a.card(a.second,15);
             LinearLayout head=a.full(b,a.row());a.fit(head,a.chip(md(e.date()),a.primary,a.pale));a.space(head,8);
             a.flex(head,a.one(e.source,15,INK,true));a.space(head,4);
-            a.fit(head,a.one(won(new Summary(group).spent),16,INK,true));a.space(b,11);a.line(b);
+            a.fit(head,a.one(won(new Summary(group).spent),16,INK,true));
+            if(rule.enabled()){
+                a.space(b,6);a.full(b,a.one(budgetFor(e,rule).budgetName()+"에 반영",13,SUB,true));
+            }
+            a.space(b,11);a.line(b);
             int max=Math.min(a.pageSize,group.size());
             for(int i=0;i<max;i++){a.space(b,6);a.transaction(b,group.get(i),false);}
             if(max<group.size())a.full(b,a.button("거래 더 보기",true,()->{a.pageSize+=55;a.show();}));
