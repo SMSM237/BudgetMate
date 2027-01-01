@@ -3,38 +3,29 @@ package kr.smsm.budgetmateplus;
 import java.time.*;
 import static kr.smsm.budgetmateplus.Ledger.*;
 
-/** Monthly allocation only. Never changes approval, statement, or bank dates. */
+/** Allocation only. Never change the approval, statement or bank date. */
 final class CardBudget {
-    static final CardBudget USE=new CardBudget(0,null,false,false);
+    static final CardBudget USE=new CardBudget(0);
     final int salaryDay;
-    final Billing.Card main;
-    final boolean alwaysDefer,fromPayday;
-    CardBudget(int salaryDay,Billing.Card main,boolean alwaysDefer,boolean fromPayday){
-        this.salaryDay=salaryDay;this.main=main;this.alwaysDefer=alwaysDefer;this.fromPayday=fromPayday;
+    CardBudget(int salaryDay){
+        if(salaryDay<0||salaryDay>31)throw new IllegalArgumentException();
+        this.salaryDay=salaryDay;
     }
-    boolean enabled(){return salaryDay>0&&main!=null;}
-    boolean primary(String source){return main!=null&&Billing.key(main.name).equals(Billing.key(source));}
+    boolean enabled(){return salaryDay>0;}
 
-    // Compare the same purchase on both schedules. A later salary cycle can
-    // move a secondary payment once, even if two conditions apply.
-    boolean carry(Entry original,LocalDate bill,int offset){
-        if(!enabled()||!Billing.assigned(original))return false;
-        LocalDate used=original.date();
-        if(fromPayday&&!used.isBefore(point(YearMonth.from(used),salaryDay)))return true;
-        if(primary(original.source))return false;
-        if(alwaysDefer)return true;
-        Entry reference=new Entry(original);main.use(reference);
-        LocalDate mainBill=Billing.due(reference,offset);
-        return cycle(bill,salaryDay).from.isAfter(cycle(mainBill,salaryDay).from);
+    // A bill belongs to the month of the most recent payday, including
+    // that day. Only then locate the budget with that label. Its own start
+    // day, the approval date and the issuer cannot change the label.
+    Span periodFor(LocalDate bill,int start){
+        if(!enabled())throw new IllegalStateException();
+        YearMonth label=YearMonth.from(cycle(bill,salaryDay).from);
+        return month(label,start);
     }
-    LocalDate posted(Entry original,LocalDate bill,int offset,int start){
-        boolean next=carry(original,bill,offset);
-        LocalDate usual=Installments.due(original.date(),offset,start);
-        if(!next)return usual;
-        Span target=month(YearMonth.from(cycle(usual,start).from).plusMonths(1),start);
-        return target.has(bill)?bill:target.from;
+    Span billsFor(Span budget){
+        if(!enabled())throw new IllegalStateException();
+        return month(YearMonth.from(budget.from),salaryDay);
     }
     LocalDate first(Entry original,int start){
-        return posted(original,Billing.first(original),0,start);
+        return periodFor(Billing.first(original),start).from;
     }
 }

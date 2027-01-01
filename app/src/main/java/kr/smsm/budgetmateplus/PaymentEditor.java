@@ -112,7 +112,7 @@ final class PaymentEditor {
             };
             sync.run();a.watch(amount,v->sync.run());
             a.space(panel,6);
-            a.message(panel,Billing.assigned(e)?(a.db.byPayday()?"월급일 설정에 따라 회차별로 예산에 반영해요. ":"가계부는 입력한 날짜부터 매달 한 회씩 기록해요. ")+"첫 청구일은 "+Billing.first(e)+"이에요.":e.first>1?"입력한 날짜부터 남은 "+(e.months-e.first+1)+"회만 반영해요. 이전 회차는 제외해요.":"이미 갚고 있다면 총 결제액을 적고 시작 회차를 바꾸세요.");
+            a.message(panel,Billing.assigned(e)?(a.db.byPayday()?"각 회차의 납부일을 월급일과 비교해 예산에 반영해요. ":"가계부는 입력한 날짜부터 매달 한 회씩 기록해요. ")+"첫 청구일은 "+Billing.first(e)+"이에요.":e.first>1?"입력한 날짜부터 남은 "+(e.months-e.first+1)+"회만 반영해요. 이전 회차는 제외해요.":"이미 갚고 있다면 총 결제액을 적고 시작 회차를 바꾸세요.");
             if(e.id>0){a.space(panel,4);a.message(panel,"수정과 삭제는 이 거래의 전체 회차에 적용돼요.");}
             a.press(panel,()->preview(a,e));
             if(e.id>0){a.space(c,10);a.full(c,a.button("중도상환",true,a.repayment::open));}

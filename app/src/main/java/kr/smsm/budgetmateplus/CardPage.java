@@ -102,15 +102,14 @@ final class CardPage {
         for(Billing.Card card:saved.values()){
             LinearLayout r=a.full(cards,a.row());r.setMinimumHeight(a.dp(65));
             a.emblem(r,ic_credit,INK,a.pale,34);a.space(r,10);
-            LinearLayout text=a.flex(r,a.col());a.full(text,a.one((a.cardBudget.enabled()&&a.cardBudget.primary(card.name)?"메인 · ":"")+card.name,15,INK,true));a.space(text,4);
+            LinearLayout text=a.flex(r,a.col());a.full(text,a.one(card.name,15,INK,true));a.space(text,4);
             a.full(text,a.one(card.subtitle(),12.3f,SUB,false));
             a.press(r,()->{if(choosing())use(card);else edit(card);});
             TextView more=a.fit(r,a.chip(choosing()?"선택":"수정",a.primary,a.pale));a.press(more,()->{if(choosing())use(card);else edit(card);});
             if(!choosing()){
                 a.space(r,4);TextView delete=a.fit(r,a.chip("삭제",RED,FAINT));
                 a.press(delete,()->new AlertDialog.Builder(a).setTitle(card.name+" 결제일을 삭제할까요?")
-                    .setMessage("저장된 거래의 결제일은 그대로 유지해요."+
-                        (a.cardBudget.enabled()&&a.cardBudget.primary(card.name)?" 메인 카드를 삭제하면 월급일 이월이 꺼져요.":"")).setNegativeButton("취소",null)
+                    .setMessage("저장된 거래의 결제일은 그대로 유지해요.").setNegativeButton("취소",null)
                     .setPositiveButton("삭제",(d,i)->{a.db.removeCard(card.name);BudgetWidget.refresh(a);open();}).show());
             }
             a.line(cards);
@@ -174,7 +173,7 @@ final class CardPage {
             a.heading(c,"예산별 청구액",null);a.space(c,4);
             for(Map.Entry<LocalDate,Long> t:totals.entrySet())
                 a.meta(c,cycle(t.getKey(),a.start).budgetName(),won(t.getValue()),INK);
-            a.space(c,7);a.message(c,"월급일 "+rule.salaryDay+"일  ·  메인 "+rule.main.name+"\n환불과 중도상환은 거래 내역에서 확인하세요.");
+            a.space(c,7);a.message(c,"모든 카드에 월급일 "+rule.salaryDay+"일 기준을 적용해요.\n환불과 중도상환은 거래 내역에서 확인하세요.");
         }else if(!rule.enabled())a.message(c,"카드 대금을 낼 달에 모아 보여 줘요. 사용일에 기록한 지출은 청구일에 다시 더하지 않아요. 환불과 중도상환은 내역에서 확인하세요.");
         if(groups.isEmpty()){
             LinearLayout empty=a.card(a.second);

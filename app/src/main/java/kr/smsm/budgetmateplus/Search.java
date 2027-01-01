@@ -11,7 +11,7 @@ import static kr.smsm.budgetmateplus.LocalAI.norm;
  * Only ledger rows determine the result set and amounts. */
 class Search {
     Span span;
-    boolean budgetPeriod;
+    boolean budgetPeriod,namedBudgetMonths;
     String range="",term="",cat="",order="";
     boolean installmentsOnly,excludeInstallments,earlyOnly;
     int termMonths;
@@ -52,9 +52,11 @@ class Search {
             span=new Span(a,b.plusDays(1));s=m.replaceFirst("");
         }else if((m=DATED.matcher(s)).find()){
             YearMonth specific=YearMonth.of(num(m.group(1),year),num(m.group(2),1));
-            span=m.group(3)==null?month(specific,1):day(specific.atDay(num(m.group(3),1)));
             s=m.replaceFirst("");
-            if(s.contains("부터")&&(s.contains("오늘까지")||s.contains("지금까지"))){
+            boolean untilToday=s.contains("부터")&&(s.contains("오늘까지")||s.contains("지금까지"));
+            budgetPeriod=namedBudgetMonths&&m.group(3)==null&&!untilToday;
+            span=m.group(3)==null?month(specific,budgetPeriod?start:1):day(specific.atDay(num(m.group(3),1)));
+            if(untilToday){
                 span=new Span(span.from,today.plusDays(1));s=s.replaceAll("부터|오늘까지|지금까지","");
             }
         }else if((m=LAST.matcher(s)).find()){
@@ -85,8 +87,8 @@ class Search {
         }else if(s.matches(".*(전체|모든|지금까지|지금껏|그동안|언제|마지막|역대).*")){
             span=new Span(LocalDate.of(1900,1,1),today.plusDays(1));all=true;
         }
-        // Default/relative months follow the displayed budget. Explicit calendar
-        // dates, days and weeks keep searching by use.
+        // Whole budget months can include due dates outside the cash window.
+        // Specific dates, weeks and arbitrary ranges still search by use.
         budgetPeriod=budgetPeriod||span==current;
         if(!span.from.isBefore(span.to))throw new DateTimeException("empty");
         weekend=s.contains("주말");weekday=s.contains("평일");
@@ -337,7 +339,7 @@ class Search {
         return (kind==SPEND&&e.kind==REFUND)||e.kind==kind;
     }
     boolean eligible(Entry e){
-        if(!span.has(e.date())||!kindMatches(e)||e.amount<min||e.amount>max)return false;
+        if(!span.has(e.accountingDate())||!kindMatches(e)||e.amount<min||e.amount>max)return false;
         if(earlyOnly&&e.part!=Repayments.EARLY)return false;
         boolean split=(e.kind==SPEND&&e.months>1||e.kind==REFUND&&e.part==-1)&&(termMonths==0||termMonths==e.months);
         if(installmentsOnly&&!split||excludeInstallments&&split)return false;

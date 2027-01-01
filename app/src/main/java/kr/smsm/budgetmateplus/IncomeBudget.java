@@ -118,7 +118,7 @@ final class IncomeBudget {
         }else{
             long rest=s.salary-s.savings-used;
             a.line(card);a.meta(card,rest<0?"월급 초과분":"저축·소비 후 월급",won(Math.abs(rest)),rest<0?RED:INK);
-            a.message(card,payday?"받은 월급을 기준으로 계산해요. 소비에는 전월 이월액을 포함하고 다음 달로 넘긴 금액은 제외해요.":(span.has(a.today)?"오늘까지의 ":"이 기간의 ")+"월급 기준이에요. 소비는 환불을 뺀 지출이며 다른 수입은 비율에 포함하지 않아요.");
+            a.message(card,payday?"받은 월급을 기준으로 계산해요. 소비에는 이번 예산에 해당하는 카드 납부액과 그 외 순지출을 포함해요.":(span.has(a.today)?"오늘까지의 ":"이 기간의 ")+"월급 기준이에요. 소비는 환불을 뺀 지출이며 다른 수입은 비율에 포함하지 않아요.");
         }
     }
     static void bar(MainActivity a,LinearLayout p,Summary s,String name,long value,int color,Runnable click){

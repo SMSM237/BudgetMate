@@ -252,7 +252,7 @@ final class HistoryPage {
         LinearLayout c=a.card(a.first);
         a.heading(c,data.origin,null);a.space(c,6);
         a.full(c,a.text(data.range.from.getYear()+"년 "+data.range.title(),13,SUB,false));
-        for(Entry tx:data.items)if(Billing.active(tx)){a.space(c,5);a.message(c,a.db.byPayday()?"월급일과 메인 카드 설정에 따라 다음 달로 이월한 금액은 이 기간의 순지출에서 빠져요.":"가계부는 사용일 기준으로 할인 후 지출을 계산해요. 카드 청구일은 따로 표시해요.");break;}
+        for(Entry tx:data.items)if(Billing.active(tx)){a.space(c,5);a.message(c,a.db.byPayday()?"카드 지출은 납부일이 속한 월급 주기의 예산에 반영해요. 사용일과 예산 월이 다를 수 있어요.":"가계부는 사용일 기준으로 할인 후 지출을 계산해요. 카드 청구일은 따로 표시해요.");break;}
         a.space(c,9);
         if(!data.notice.isEmpty()){a.message(c,data.notice);a.space(c,8);}
         ArrayList<String> captions=new ArrayList<>();

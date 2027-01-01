@@ -132,7 +132,10 @@ final class LocalAI {
 
     static final class Query extends Search {}
     static Query query(String raw,LocalDate today,int start,Span current){
-        Query q=new Query();
+        return query(raw,today,start,current,false);
+    }
+    static Query query(String raw,LocalDate today,int start,Span current,boolean byPayday){
+        Query q=new Query();q.namedBudgetMonths=byPayday;
         q.parse(raw,today,start,current);return q;
     }
 }

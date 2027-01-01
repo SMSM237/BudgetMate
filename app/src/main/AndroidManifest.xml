@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="kr.smsm.budgetmateplus.journal" android:versionCode="17" android:versionName="0.8.5">
+    package="kr.smsm.budgetmateplus.journal" android:versionCode="18" android:versionName="0.8.6">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37" />
     <uses-permission android:name="android.permission.READ_SMS"/>
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>

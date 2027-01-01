@@ -50,7 +50,7 @@ final class BackupPage {
         a.meta(card,"카드사 자동 지정",android.database.DatabaseUtils.queryNumEntries(db,"issuer_rule")+"개",INK);
         a.meta(card,"직접 저장한 분류 규칙",android.database.DatabaseUtils.queryNumEntries(db,"labels")+"개",INK);
         a.space(card,6);a.line(card);a.space(card,12);
-        a.message(card,"할부·할인·중도상환, 이체 연결, 월 예산과 증액, 월 시작일, 월급일과 메인 카드, 알림 앱 선택, 테마와 위젯 설정까지 한 파일에 담아요.");
+        a.message(card,"할부·할인·중도상환, 이체 연결, 월 예산과 증액, 월 시작일, 카드 예산 기준과 월급일, 알림 앱 선택, 테마와 위젯 설정까지 한 파일에 담아요.");
         a.space(card,14);a.full(card,a.button("암호를 걸어 백업하기",false,()->pick(SAVE)));
         a.space(card,9);a.full(card,a.button("백업 파일 열기",true,()->pick(OPEN)));
         a.space(card,10);a.message(card,"0.8.0부터 만든 .bmb 파일을 열 수 있어요. 암호를 잊으면 복원할 수 없으니 따로 보관하세요.");
@@ -147,8 +147,7 @@ final class BackupPage {
         a.meta(card,"전체 거래",Ledger.fmt(p.counts[4])+"건",INK);
         a.meta(card,"월 예산 변경 · 일회성 증액",p.counts[1]+"건 · "+p.counts[2]+"건",INK);
         a.meta(card,"월 시작일","매월 "+p.options.start+"일",INK);
-        a.meta(card,"월급일",p.options.salaryDay>0?"매월 "+p.options.salaryDay+"일":"설정 안 함",INK);
-        if(!p.options.mainCard.isEmpty())a.meta(card,"메인 카드",p.options.mainCard,INK);
+        a.meta(card,"카드 예산 기준",p.options.salaryDay>0?"납부일 · 월급일 "+p.options.salaryDay+"일":"사용일 기준",INK);
         a.meta(card,"분류 규칙 · 알림 앱",p.counts[3]+"개 · "+p.options.apps.size()+"개",INK);
         a.meta(card,"카드사 자동 지정",p.counts[6]+"개",INK);
         a.meta(card,"등록 카드",p.counts[0]+"개",INK);

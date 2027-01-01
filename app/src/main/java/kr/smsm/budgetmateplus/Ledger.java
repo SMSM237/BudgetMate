@@ -23,6 +23,7 @@ final class Ledger {
         long id,at,amount;
         int kind,months=1,part,first=1,rate;
         long principal,approval,fee,peer;
+        LocalDate budgetStart; // Projected card rows only. Their date() remains the real due date.
         long billAt; // Only on budget rows, never persisted in place of the approval.
         String name="",source="",category=UN,memo="",pkg="",signature="";
         String cardTail="",issuerHint="";
@@ -39,16 +40,17 @@ final class Ledger {
             category=e.category;memo=e.memo;pkg=e.pkg;signature=e.signature;confirmed=e.confirmed;addToBudget=e.addToBudget;autoCategory=e.autoCategory;advances=e.advances;remaining=e.remaining;
             payDay=e.payDay;closeDay=e.closeDay;firstBill=e.firstBill;discountType=e.discountType;
             discountValue=e.discountValue;discountCap=e.discountCap;appliedDiscount=e.appliedDiscount;keepBilling=e.keepBilling;paidParts=e.paidParts;includesFirst=e.includesFirst;
-            months=e.months;first=e.first;rate=e.rate;fee=e.fee;peer=e.peer;part=e.part;principal=e.principal;approval=e.approval;billAt=e.billAt;}
+            months=e.months;first=e.first;rate=e.rate;fee=e.fee;peer=e.peer;part=e.part;principal=e.principal;approval=e.approval;billAt=e.billAt;budgetStart=e.budgetStart;}
         Entry original(){
             Entry t=new Entry(this);
             if(part==Billing.CREDIT)t.kind=SPEND;
             if(part==-1)t.kind=REFUND;
-            t.billAt=t.appliedDiscount=t.paidParts=0;t.includesFirst=false;
+            t.budgetStart=null;t.billAt=t.appliedDiscount=t.paidParts=0;t.includesFirst=false;
             if(part!=0){t.at=approval;t.amount=principal;t.principal=t.approval=t.fee=t.remaining=0;t.part=0;}
             return t;
         }
         LocalDate date(){return dateOf(at);}
+        LocalDate accountingDate(){return budgetStart!=null?budgetStart:date();}
         LocalTime time(){return instant(at).toLocalTime();}
         long spend(){return kind==SPEND?(part==0?Installments.charge(this,first-1)-(months>0?Billing.discount(this):0):amount):kind==REFUND?-amount:0;}
         boolean salary(){return kind==INCOME&&SALARY.equals(category);}

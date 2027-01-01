@@ -103,8 +103,7 @@ final class Installments {
         if(charge.part==Repayments.EARLY||!Billing.assigned(original))return charge.at;
         int offset=charge.part>0?charge.part-original.first:0;
         if(!rule.enabled())return periodAt(original,offset,start);
-        return rule.posted(original,charge.date(),offset,start).atTime(original.time())
-                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        return epoch(rule.periodFor(charge.date(),start).from);
     }
     static Entry part(Entry e,int i,int start){
         Entry row=new Entry(e);row.principal=e.amount;row.approval=e.at;row.part=i+1;
@@ -176,16 +175,21 @@ final class Installments {
                 for(Entry row:Billing.charges(plan,start)){
                     if(statement&&row.part==Repayments.EARLY)continue;
                     long bill=row.at;
-                    if(!statement){
-                        row.at=budgetAt(plan,row,start,rule);
-                        if(Billing.assigned(plan)&&row.part!=Repayments.EARLY)row.billAt=bill;
+                    if(!statement&&Billing.assigned(plan)&&row.part!=Repayments.EARLY){
+                        row.billAt=bill;
+                        if(rule.enabled())row.budgetStart=rule.periodFor(row.date(),start).from;
+                        else row.at=budgetAt(plan,row,start,rule);
                     }
-                    if(row.at>=end||cancel!=null&&row.at>cancel.at)continue;
+                    // Decide whether a charge was actually due before a void using the
+                    // debit schedule, never the first day of the allocated budget.
+                    LocalDate allocation=row.accountingDate();
+                    if(!allocation.isBefore(span.to)||cancel!=null&&row.at>cancel.at)continue;
+                    if(cancel!=null&&row.budgetStart!=null&&cancel.date().isBefore(row.budgetStart))continue;
                     // Reverse the net purchase. An estimated fee due after a
                     // full cancellation was never collected by the issuer.
                     boolean unbilled=cancel!=null&&bill>cancel.at;
                     charged+=row.part==Billing.CREDIT?-row.amount:row.amount-(unbilled?0:row.fee);
-                    if(span.has(row.date()))result.add(row);
+                    if(span.has(allocation))result.add(row);
                 }
             }else for(int i=plan.first-1;i<plan.months;i++){
                 long at=dueAt(plan,i,start);

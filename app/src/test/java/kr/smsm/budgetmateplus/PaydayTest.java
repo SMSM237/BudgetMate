@@ -32,8 +32,7 @@ public class PaydayTest {
         clean(a);a.db.getWritableDatabase().delete("card_schedule",null,null);ctl.pause().stop().destroy();
     }
     void mode(int salary,boolean on){
-        if(on&&!a.db.cards().containsKey("신한카드"))a.db.saveCard(new Billing.Card("신한카드",14,31),null);
-        a.db.savePayday(on?salary:0,on?"신한카드":"",false,true);a.refresh();
+        a.db.savePayday(on?salary:0);a.refresh();
     }
     void choose(int index){
         ListView list=ShadowAlertDialog.getLatestAlertDialog().getListView();
@@ -66,23 +65,69 @@ public class PaydayTest {
         mode(21,false);assertEquals(380000,spent(dec));assertEquals(0,spent(jan));
         assertEquals(after.at,a.db.find(after.id).at);
     }
-    @Test public void mainAndSubOnPaydayMoveExactlyOnceWithoutMovingTheStart(){
-        a.pref.edit().putInt("start",5).commit();mode(21,true);
+    @Test public void everyApprovalWithTheSameBillUsesOneBudgetAcrossYearEnd(){
+        // Reproduce the 0.8.5 split at Dec 21, even with both old switches on.
+        a.pref.edit().putInt("start",5).putInt("salaryDay",21).putString("mainCard","신한카드")
+                .putBoolean("alwaysDeferSub",true).putBoolean("deferFromPayday",true).commit();
+        a.refresh();
         Span previous=month(YearMonth.of(2026,12),5),current=month(YearMonth.of(2027,1),5);
-        Entry e=card("신한카드",14,100000);
-        e.at=at(2026,12,20);a.db.save(e,false);
-        assertEquals(100000,spent(previous));assertEquals(0,spent(current));
-        e.at=at(2026,12,21);a.db.save(e,false);
-        Entry sub=card("현대카드",25,300000);sub.at=at(2026,12,21);a.db.save(sub,false);
-        add(a,"집세",45000,"주거·통신","은행",SPEND,12,23,33);
-        assertEquals(45000,spent(previous));assertEquals(400000,spent(current));
-        assertEquals(0,sum(a.db,2027,2,5));
-        assertEquals(5,a.start);assertEquals(21,a.db.salaryDay());assertEquals(e.at,a.db.find(e.id).at);
-        a.db.savePayday(21,"신한카드",false,false);
-        assertEquals(145000,spent(previous));assertEquals(300000,spent(current));
-        a.db.savePayday(21,"현대카드",true,false);
-        assertEquals(345000,spent(previous));assertEquals(100000,spent(current));
-        a.db.removeCard("현대카드");assertFalse(a.db.byPayday());assertEquals(445000,spent(previous));
+        for(int day:new int[]{10,20,21,22,31}){
+            Entry e=card("신한카드",14,10000+day);
+            e.at=at(2026,12,day);a.db.save(e,false);
+            assertEquals(LocalDate.of(2027,1,14),Billing.first(e));
+            assertEquals(previous.from,a.cardBudget.first(e,a.start));
+        }
+        card("현대카드",14,30000);
+        assertEquals(80104,spent(previous));assertEquals(0,spent(current));
+        assertEquals(6,a.db.list(previous).size());
+        LocalAI.Query december=LocalAI.query("2026년 12월 지출",a.today,5,current,true);
+        assertTrue(december.budgetPeriod);assertEquals(previous.from,december.span.from);
+        assertEquals(80104,new Summary(december.filter(a.db.list(december.span))).spent);
+        assertFalse(LocalAI.query("2026년 12월 21일 지출",a.today,5,current,true).budgetPeriod);
+        assertFalse(LocalAI.query("2026년 12월부터 오늘까지",a.today,5,current,true).budgetPeriod);
+        assertFalse(LocalAI.query("2026년 12월 지출",a.today,5,current,false).budgetPeriod);
+        for(Entry row:a.db.list(previous)){
+            assertEquals(LocalDate.of(2027,1,14),row.date());
+            assertEquals(previous.from,row.accountingDate());
+            assertEquals(a.db.find(row.id).at,row.original().at);
+            assertNull(row.original().budgetStart);
+        }
+        a.db.removeCard("신한카드");assertTrue(a.db.byPayday());assertEquals(80104,spent(previous));
+        assertEquals(5,a.start);assertEquals(21,a.db.salaryDay());
+    }
+    @Test public void earlyJanuaryPurchaseAndVoidCanAffectDecemberWithoutMovingCash(){
+        mode(21,true);
+        Entry e=purchase(at(2027,1,5),56000,1);e.payDay=14;e.closeDay=8;a.db.save(e,false);
+        Entry cash=purchase(at(2027,1,6),9000,1);cash.source="현금";a.db.save(cash,false);
+        assertEquals(56000,spent(dec));assertEquals(9000,spent(jan));
+        assertEquals(65000,new Summary(a.db.byUse(jan)).spent);
+        assertTrue(LocalAI.query("지난달 지출",a.today,1,jan).eligible(a.db.list(dec).get(0)));
+        Entry cancel=purchase(at(2027,1,13),56000,1);cancel.kind=REFUND;a.db.save(cancel,false);
+        assertTrue(a.db.list(dec).isEmpty());assertEquals(9000,spent(jan));
+        assertTrue(a.db.statement(YearMonth.of(2027,1)).isEmpty());
+        cancel.at=at(2027,1,16);a.db.save(cancel,false);
+        assertEquals(56000,spent(dec));assertEquals(-47000,spent(jan));
+    }
+    @Test public void firstBillWithoutIssuerAndStartAfterPayday(){
+        a.pref.edit().putInt("start",25).commit();mode(21,true);
+        Entry e=purchase(at(2026,12,28),22000,1);e.source="직접 입력";
+        e.firstBill=LocalDate.of(2027,1,21).toEpochDay();a.db.save(e,false);
+        assertEquals(0,sum(a.db,2026,12,25));assertEquals(22000,sum(a.db,2027,1,25));
+        e.firstBill=LocalDate.of(2027,3,20).toEpochDay();a.db.save(e,false);
+        assertEquals(0,sum(a.db,2027,1,25));assertEquals(22000,sum(a.db,2027,2,25));
+        assertEquals(0,sum(a.db,2027,3,25));
+        assertEquals(25,a.start);assertEquals(21,a.db.salaryDay());
+    }
+    @Test public void eachInstallmentFollowsItsOwnDueDateAndDiscount(){
+        mode(21,true);
+        Entry plan=purchase(at(2026,12,28),300000,3);
+        plan.payDay=20;plan.closeDay=31;plan.firstBill=LocalDate.of(2027,1,21).toEpochDay();
+        plan.discountType=Billing.FIXED;plan.discountValue=120000;a.db.save(plan,false);
+        // First and second debits are both in the Jan 21 to Feb 20 window.
+        assertEquals(0,spent(dec));assertEquals(80000,spent(jan));
+        assertEquals(100000,sum(a.db,2027,2,1));assertEquals(0,sum(a.db,2027,3,1));
+        assertEquals(-20000,new Summary(a.db.statement(YearMonth.of(2027,1))).spent);
+        assertEquals(100000,new Summary(a.db.statement(YearMonth.of(2027,2))).spent);
     }
     @Test public void cutoffOverrideAndNonCardRowsUseTheirOwnDates(){
         mode(21,true);
@@ -95,9 +140,9 @@ public class PaydayTest {
         add(a,"월급",2100000,SALARY,"한빛은행",INCOME,13,23,2);
         add(a,"적금",300000,"저축","한빛은행",SAVING,14,15,2);
         add(a,"카드 대금",20000,"이체","한빛은행",MOVE,15,0,1);
-        assertEquals(13000,spent(dec));assertEquals(54000,spent(jan));assertEquals(0,sum(a.db,2027,2,1));
+        assertEquals(43000,spent(dec));assertEquals(24000,spent(jan));assertEquals(0,sum(a.db,2027,2,1));
         Summary s=new Summary(a.db.list(jan),a.today);assertEquals(2100000,s.salary);
-        assertEquals(300000,s.savings);assertEquals(946000,s.remaining(1000000));
+        assertEquals(300000,s.savings);assertEquals(976000,s.remaining(1000000));
     }
     @Test public void installmentsCreditsAndEarlyPayoffKeepTheActualSchedule(){
         mode(21,true);
@@ -126,7 +171,7 @@ public class PaydayTest {
             YearMonth feb=YearMonth.of(year,2);LocalDate last=feb.atEndOfMonth();
             for(int day:new int[]{29,30,31}){
                 Entry plan=purchase(at(year,1,12),120000,3);plan.payDay=31;plan.closeDay=31;
-                CardBudget rule=new CardBudget(day,new Billing.Card("신한카드",14,31),false,true);
+                CardBudget rule=new CardBudget(day);
                 List<Entry> input=Collections.singletonList(plan);
                 assertEquals(last,Billing.first(plan));assertEquals(last,cycle(last,day).from);
                 assertTrue(Installments.project(input,month(feb.minusMonths(1),1),1,rule).isEmpty());
@@ -140,7 +185,7 @@ public class PaydayTest {
     }
     @Test public void widgetAndSearchUseSameMonthlyBasisAndKeepDailyResults(){
         LocalDate today=LocalDate.now();mode(21,true);Span active=cycle(today,1);
-        Entry e=purchase(epoch(active.from.minusDays(4)),45200,1);e.firstBill=active.from.toEpochDay();a.db.save(e,false);
+        Entry e=purchase(epoch(active.from.minusDays(4)),45200,1);e.firstBill=active.from.plusDays(20).toEpochDay();a.db.save(e,false);
         Entry next=purchase(epoch(active.from),27000,1);next.firstBill=active.to.plusDays(24).toEpochDay();a.db.save(next,false);
         assertEquals(45200,BudgetWidget.Data.current(a).spent);
         for(String q:new String[]{"이번 달 지출","지난달 지출","지지난달 지출","식비"})
@@ -154,14 +199,12 @@ public class PaydayTest {
         add(a,"모퉁이커피",5200,"카페","현금",SPEND,10,25,0);
         add(a,"급여",3000000,SALARY,"한빛은행",INCOME,9,10,2);
         a.db.setLimit(dec,1500000);a.tab(0);
-        tap(a,"설정");tap(a,"월급일과 카드 이월");tap(a,"월급일 기준");tap(a,"메인 카드 선택");choose(0);
+        tap(a,"설정");tap(a,"카드 예산 기준");tap(a,"납부일 기준");
         assertFalse(a.db.byPayday());assertEquals(1,a.start);a.back();
-        tap(a,"월급일과 카드 이월");assertFalse(a.payday.enabled);tap(a,"월급일 기준");
-        tap(a,"메인 카드 선택");choose(0);assertEquals("신한카드",a.payday.main);
-        tap(a,"21일  〉");choose(20);assertEquals(21,a.payday.day);
-        tap(a,"월급일 당일부터 쓴 금액도 이월");assertFalse(a.payday.fromPayday);
-        tap(a,"월급일 당일부터 쓴 금액도 이월");assertTrue(a.payday.fromPayday);
-        a.payday.example=LocalDate.of(2026,12,10);a.show();
+        tap(a,"카드 예산 기준");assertFalse(a.payday.enabled);tap(a,"납부일 기준");
+        tap(a,"21일  〉");choose(19);assertEquals(20,a.payday.day);
+        tap(a,"20일  〉");choose(20);assertEquals(21,a.payday.day);
+        tap(a,"이전 달");assertEquals(YearMonth.of(2026,12),a.payday.example);tap(a,"다음 달");
         assertNotNull(find(a.root,"1월 20일 납부 예정"));assertNotNull(find(a.root,"1월 21일 납부 예정"));
         assertNotNull(find(a.root,"2026년 12월 예산"));assertNotNull(find(a.root,"2027년 1월 예산"));
         render(a,false,"paydayCover");render(a,true,"paydayWide");
@@ -169,11 +212,12 @@ public class PaydayTest {
         assertEquals(425200,spent(a.period));assertEquals(5200,new Summary(a.db.byUse(a.period)).spent);
         a.tab(0);assertNotNull(find(a.root,"모퉁이커피"));assertNotNull(find(a.root,"425,200원 사용"));
         render(a,true,"paydayHome");tap(a,"최근 내역");assertTrue(a.listByUse);assertNull(find(a.root,"한빛전자"));
-        tap(a,"월 예산 · 이월 반영");assertNotNull(find(a.root,"한빛전자"));
+        tap(a,"월 예산 · 납부일");assertNotNull(find(a.root,"한빛전자"));
         tap(a,"카드 청구");assertNotNull(find(a.root,"2026년 12월 예산에 반영"));assertNotNull(find(a.root,"2027년 1월 예산에 반영"));
         assertNotNull(find(a.root,"420,000원"));render(a,true,"paydayStatement");
         a.tab(2);assertNotNull(find(a.root,"425,200원"));assertNotNull(find(a.root,"14.2%"));
-        assertNotNull(find(a.root,"지출 중 전월 이월액"));assertNotNull(find(a.root,"420,000원"));
+        assertNotNull(find(a.root,"카드 납부액"));assertNotNull(find(a.root,"420,000원"));
+        render(a,false,"paydayStats");
         tap(a,"일간");assertNotNull(find(a.root,"5,200원"));tap(a,"5,200원");
         assertTrue(a.groupByUse);assertNotNull(find(a.root,"모퉁이커피"));
         a.tab(0);a.startPicker();tap(a,"5");tap(a,"매월 5일로 저장");
@@ -190,12 +234,23 @@ public class PaydayTest {
         LedgerBackup.apply(a.db,old,false);a.refresh();
         assertFalse(a.db.byPayday());assertEquals(21,a.start);assertEquals(34000,sum(a.db,2026,12,21));
         assertEquals(1,a.db.cards().size());assertTrue(MoneyListener.sources(a).contains("example.card"));
-        mode(20,true);a.db.savePayday(20,"신한카드",true,false);ByteArrayOutputStream bytes=new ByteArrayOutputStream();LedgerBackup.export(a.db,bytes,sample);
+        mode(20,true);ByteArrayOutputStream bytes=new ByteArrayOutputStream();LedgerBackup.export(a.db,bytes,sample);
         mode(17,false);
         LedgerBackup.Preview plan=LedgerBackup.preview(a.db,new ByteArrayInputStream(bytes.toByteArray()),sample);
         assertEquals(20,plan.options.salaryDay);LedgerBackup.apply(a.db,plan,true);a.refresh();
         assertTrue(a.db.byPayday());assertEquals(21,a.start);assertEquals(20,a.db.salaryDay());
-        assertEquals("신한카드",a.db.mainCard());assertTrue(a.db.cardBudget().alwaysDefer);assertFalse(a.db.cardBudget().fromPayday);
+        assertEquals(20,a.db.cardBudget().salaryDay);
         assertEquals(34000,sum(a.db,2027,1,21));assertEquals(0,sum(a.db,2026,12,21));
+    }
+    @Test public void restore085DiscardsBothDeferralOptionsButRetainsSchedules()throws Exception{
+        // Synthetic 0.8.5 export. Both cards are due Jan 14. Both retired options were on.
+        byte[] v4=Base64.getDecoder().decode("Qk1CBFLGIRcYVfZLAuvK1jjDEzwk0QLZIo0RXdebvurUse7mTCb0HCkSkNeAhtCk0J4yqGg936RV3QYRZbJYvBPOOvdWeaoYNyrrhN6JFU92xgMx0ULXYjtwfrx9RXA7k+f71W7ltVtnRHSsRY1ndXneOVuitOOOC+0L2vtkFJtzjd93QVYMdbcSV533/vrmTjP496EH0YRzAByu3B/i3KMdMNOZ46g3b50/baKYuUy5H9n4MG84TOnwLT2FFKEqcKS91+z7plwxurA6CxNuQaWLtBkIT4EVyc5okFEaE0MaJkWTMkHAxO2hbNaKjGIsrWulRx8zTzKpgKdldIqQzJxO0Hm90GVFZzcap1NXee2r0aVpgLTprIpxjHnRJB2y+a21xYL2PPGj11CqKRL+H5gWgueDGdKewhsGXCICUzme6BUoCkV3rAIlCCW1FzybTNhOj4p3u62AhNVXPDYSTt1WADzTdG8T3J4bVzLYUc7UeceCBGzX0D7dlDgfunsw7QeUYiwa0M/w8zCn8OI9iJROzgJ/GHpqLRr3Qj32+2h/7XMzyimC5vMRzji92su/P5OgbmaNeGDT9XpmyQ2CobqE7+Sigmxvk50gYxI9hRAuiyEARX8tCH5fEOxA9bGrDRk2OOciPh5VKztIgY/kmPihvUuK/a07wcJvL5EzKfPOwYOe+1N9mqurb/BtGDWpe3DgDjG8UEzLVU71B1V4ulxSRnPLW/ukGH0fvJhJrWffVgFjBtuJsLH/oS8R/ETCC9UwmnqHUyvAGpE03jrzWuE=");
+        LedgerBackup.Preview plan=LedgerBackup.preview(a.db,new ByteArrayInputStream(v4),"sample85".toCharArray());
+        assertTrue(plan.hasPayday);assertEquals(21,plan.options.salaryDay);
+        LedgerBackup.apply(a.db,plan,false);a.refresh();
+        assertEquals(5,a.start);assertEquals(21,a.db.salaryDay());assertEquals(2,a.db.cards().size());
+        assertEquals(60000,sum(a.db,2026,12,5));assertEquals(0,sum(a.db,2027,1,5));
+        assertEquals(60000,new Summary(a.db.statement(YearMonth.of(2027,1))).spent);
+        assertFalse(a.pref.contains("mainCard"));assertFalse(a.pref.contains("alwaysDeferSub"));
     }
 }

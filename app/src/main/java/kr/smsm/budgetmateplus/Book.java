@@ -75,9 +75,6 @@ final class Book extends SQLiteOpenHelper {
     void removeCard(String name){
         String key=Billing.key(name);
         getWritableDatabase().delete("card_schedule","normalized=?",new String[]{key});
-        if(key.equals(Billing.key(prefs.getString(MAIN_CARD,"")))){
-            prefs.edit().remove(MAIN_CARD).remove(PAYDAY).apply();
-        }
     }
     List<Entry> matching(Billing.Card card,Span span){
         List<Entry> rows=new ArrayList<>();String key=Billing.key(card.name);
@@ -193,35 +190,38 @@ final class Book extends SQLiteOpenHelper {
         return list;
     }
     List<Entry> raw(Span s){return query(epoch(s.from),epoch(s.to));}
-    List<Entry> window(Span s){
+    List<Entry> window(Span s){return window(s,prefs.getInt("start",1),cardBudget());}
+    private List<Entry> window(Span s,int start,CardBudget rule){
+        // Bills early next month can include purchases or voids recorded
+        // after the end of this budget. Projection filters cash by its own date.
+        LocalDate end=s.to;
+        if(rule.enabled()){
+            LocalDate until=rule.billsFor(cycle(s.to.minusDays(1),start)).to;
+            if(until.isAfter(end))end=until;
+        }
         long low=epoch(s.from.minusMonths(Installments.MAX_TERM+16));
         return read("stamp>=? AND stamp<? AND (stamp>=? OR months>1 OR kind=3 OR pay_day>0 OR first_bill<>0 OR discount_type<>0 OR "+
             "(kind=0 AND amount IN (SELECT amount FROM tx WHERE kind=0 AND (months>1 OR pay_day>0 OR first_bill<>0 OR discount_type<>0) AND stamp>=? AND stamp<?)))",
-            new String[]{""+low,""+epoch(s.to),""+epoch(s.from),""+low,""+epoch(s.to)});
+            new String[]{""+low,""+epoch(end),""+epoch(s.from),""+low,""+epoch(end)});
     }
-    static final String PAYDAY="salaryDay",MAIN_CARD="mainCard";
-    static final String DEFER_ALL="alwaysDeferSub",FROM_PAYDAY="deferFromPayday";
+    static final String PAYDAY="salaryDay";
     int salaryDay(){return prefs.getInt(PAYDAY,0);}
-    String mainCard(){return prefs.getString(MAIN_CARD,"");}
     boolean byPayday(){return salaryDay()>0;}
-    CardBudget cardBudget(){
-        if(!byPayday())return CardBudget.USE;
-        return new CardBudget(salaryDay(),cards().get(Billing.key(mainCard())),
-                prefs.getBoolean(DEFER_ALL,false),prefs.getBoolean(FROM_PAYDAY,true));
+    CardBudget cardBudget(){return new CardBudget(salaryDay());}
+    static SharedPreferences.Editor paydaySettings(SharedPreferences.Editor edit,int day){
+        if(day<0||day>31)throw new IllegalArgumentException();
+        return edit.putInt(PAYDAY,day).remove("mainCard").remove("alwaysDeferSub").remove("deferFromPayday");
     }
-    void savePayday(int day,String main,boolean alwaysDefer,boolean fromPayday){
-        if(day<0||day>31||day>0&&!cards().containsKey(Billing.key(main)))throw new IllegalArgumentException();
-        prefs.edit().putInt(PAYDAY,day).putString(MAIN_CARD,main)
-             .putBoolean(DEFER_ALL,alwaysDefer).putBoolean(FROM_PAYDAY,fromPayday).apply();
-    }
+    void savePayday(int day){paydaySettings(prefs.edit(),day).apply();}
     List<Entry> list(Span s){return list(s,prefs.getInt("start",1),cardBudget());}
     List<Entry> byUse(Span s){return list(s,prefs.getInt("start",1),CardBudget.USE);}
     List<Entry> list(Span s,int start,CardBudget rule){
-        return Installments.project(window(s),s,start,rule);
+        return Installments.project(window(s,start,rule),s,start,rule);
     }
     List<Entry> statement(YearMonth month){
         Span span=Ledger.month(month,1);
-        return Installments.statement(window(span),span,prefs.getInt("start",1));
+        int start=prefs.getInt("start",1);
+        return Installments.statement(window(span,start,CardBudget.USE),span,start);
     }
     private void clearLink(SQLiteDatabase db,long id){
         String key=Long.toString(id);
